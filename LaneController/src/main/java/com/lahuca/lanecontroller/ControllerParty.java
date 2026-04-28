@@ -3,7 +3,7 @@ package com.lahuca.lanecontroller;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.lahuca.lane.LaneParty;
-import com.lahuca.lane.connection.packet.PartyPacket;
+import com.lahuca.lane.connection.packet.party.*;
 import com.lahuca.lane.data.replicated.AuthoritativeObject;
 import com.lahuca.lane.queue.QueueRequestParameter;
 import com.lahuca.lane.queue.QueueRequestParameters;
@@ -24,14 +24,12 @@ public class ControllerParty implements LaneParty, AuthoritativeObject<Long, Par
     // TODO Do we maybe want to add roles to party members? This could for example allow other players to kick players instead of only the owner.
 
     private final long partyId;
-    private UUID owner;
     private final HashSet<UUID> players = new HashSet<>();
-    private boolean invitationsOnly = true;
-
     private final Cache<@NotNull UUID, String> invitations;
     private final long creationTimestamp;
-
     private final HashSet<String> replicatedSubscribers = new HashSet<>();
+    private UUID owner;
+    private boolean invitationsOnly = true;
 
     ControllerParty(long partyId, ControllerPlayer owner) {
         Objects.requireNonNull(owner, "owner is null");
@@ -51,17 +49,46 @@ public class ControllerParty implements LaneParty, AuthoritativeObject<Long, Par
     }
 
     @Override
+    public Set<UUID> getPlayers() {
+        return Collections.unmodifiableSet(players);
+    }
+
+    @Override
     public UUID getOwner() {
         return owner;
     }
 
-    public ControllerPlayer getControllerOwner() {
-        return Controller.getPlayer(owner).orElse(null); // TODO We are not sure if they are online
+    @Override
+    public boolean isInvitationsOnly() {
+        return invitationsOnly;
+    }
+
+    /**
+     * Sets whether this party only allows new players by using invitations.
+     *
+     * @param invitationsOnly if new players need to be invited
+     */
+    public void setInvitationsOnly(boolean invitationsOnly) {
+        boolean old = this.invitationsOnly;
+        this.invitationsOnly = invitationsOnly;
+        if (old != invitationsOnly) {
+            Controller.getInstance().handleControllerEvent(new PartySetInvitationsOnlyEvent(this, invitationsOnly));
+            Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new S2CPartySetInvitationsOnlyPacket(partyId, invitationsOnly, convertRecord()));
+        }
     }
 
     @Override
-    public Set<UUID> getPlayers() {
-        return Collections.unmodifiableSet(players);
+    public long getCreationTimestamp() {
+        return creationTimestamp;
+    }
+
+    @Override
+    public Set<UUID> getUnmodifiableInvitations() {
+        return Collections.unmodifiableSet(invitations.asMap().keySet());
+    }
+
+    public ControllerPlayer getControllerOwner() {
+        return Controller.getPlayer(owner).orElse(null); // TODO We are not sure if they are online
     }
 
     /**
@@ -85,35 +112,6 @@ public class ControllerParty implements LaneParty, AuthoritativeObject<Long, Par
     public boolean containsPlayer(ControllerPlayer player) {
         if (player == null) throw new IllegalArgumentException("player is null");
         return getPlayers().contains(player.getUuid());
-    }
-
-    @Override
-    public boolean isInvitationsOnly() {
-        return invitationsOnly;
-    }
-
-    /**
-     * Sets whether this party only allows new players by using invitations.
-     *
-     * @param invitationsOnly if new players need to be invited
-     */
-    public void setInvitationsOnly(boolean invitationsOnly) {
-        boolean old = this.invitationsOnly;
-        this.invitationsOnly = invitationsOnly;
-        if(old != invitationsOnly) {
-            Controller.getInstance().handleControllerEvent(new PartySetInvitationsOnlyEvent(this, invitationsOnly));
-            Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new PartyPacket.Event.SetInvitationsOnly(partyId, invitationsOnly, convertRecord()));
-        }
-    }
-
-    @Override
-    public long getCreationTimestamp() {
-        return creationTimestamp;
-    }
-
-    @Override
-    public Set<UUID> getUnmodifiableInvitations() {
-        return Collections.unmodifiableSet(invitations.asMap().keySet());
     }
 
     @Override
@@ -182,7 +180,7 @@ public class ControllerParty implements LaneParty, AuthoritativeObject<Long, Par
         if (!isInvitationsOnly() || hasInvitation(player) || containsPlayer(player)) return false;
         invitations.put(player.getUuid(), player.getUsername());
         Controller.getInstance().handleControllerEvent(new PartyAddInvitationEvent(this, player));
-        Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new PartyPacket.Event.AddInvitation(partyId, player.getUuid(), convertRecord()));
+        Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new S2CPartyAddInvitationPacket(partyId, player.getUuid(), convertRecord()));
         return true;
     }
 
@@ -203,7 +201,7 @@ public class ControllerParty implements LaneParty, AuthoritativeObject<Long, Par
         players.add(player.getUuid());
         player.setPartyId(partyId);
         Controller.getInstance().handleControllerEvent(new PartyAcceptInvitationEvent(this, player));
-        Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new PartyPacket.Event.AcceptInvitation(partyId, player.getUuid(), convertRecord()));
+        Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new S2CPartyAcceptInvitationPacket(partyId, player.getUuid(), convertRecord()));
         return true;
     }
 
@@ -221,7 +219,7 @@ public class ControllerParty implements LaneParty, AuthoritativeObject<Long, Par
         if (invitations.getIfPresent(player.getUuid()) == null) return false;
         invitations.invalidate(player.getUuid());
         Controller.getInstance().handleControllerEvent(new PartyDenyInvitationEvent(this, player));
-        Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new PartyPacket.Event.DenyInvitation(partyId, player.getUuid(), convertRecord()));
+        Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new S2CPartyDenyInvitationPacket(partyId, player.getUuid(), convertRecord()));
         return true;
     }
 
@@ -242,7 +240,7 @@ public class ControllerParty implements LaneParty, AuthoritativeObject<Long, Par
         player.setPartyId(partyId);
         invitations.invalidate(player.getUuid());
         Controller.getInstance().handleControllerEvent(new PartyJoinPlayerEvent(this, player));
-        Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new PartyPacket.Event.JoinPlayer(partyId, player.getUuid(), convertRecord()));
+        Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new S2CPartyJoinPlayerPacket(partyId, player.getUuid(), convertRecord()));
         return true;
     }
 
@@ -267,9 +265,9 @@ public class ControllerParty implements LaneParty, AuthoritativeObject<Long, Par
         }
         players.remove(player.getUuid());
         player.setPartyId(null);
-        if(!clearSoloParty()) {
+        if (!clearSoloParty()) {
             Controller.getInstance().handleControllerEvent(new PartyRemovePlayerEvent(this, player));
-            Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new PartyPacket.Event.RemovePlayer(partyId, player.getUuid(), convertRecord()));
+            Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new S2CPartyRemovePlayerPacket(partyId, player.getUuid(), convertRecord()));
         }
         return true;
     }
@@ -311,7 +309,7 @@ public class ControllerParty implements LaneParty, AuthoritativeObject<Long, Par
         if (!containsPlayer(player)) return false; // TODO Also check on the player itself?
         owner = player.getUuid();
         Controller.getInstance().handleControllerEvent(new PartySetOwnerEvent(this, player));
-        Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new PartyPacket.Event.SetOwner(partyId, player.getUuid(), convertRecord()));
+        Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new S2CPartySetOwnerPacket(partyId, player.getUuid(), convertRecord()));
         return true;
     }
 
@@ -339,7 +337,7 @@ public class ControllerParty implements LaneParty, AuthoritativeObject<Long, Par
             }
         });
         Controller.getInstance().handleControllerEvent(new PartyWarpEvent(this));
-        Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new PartyPacket.Event.Warp(partyId));
+        Controller.getInstance().getConnection().sendPacket(getReplicatedSubscribers(), new S2CPartyWarpPacket(partyId));
         return true;
     }
 

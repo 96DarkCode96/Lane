@@ -1,6 +1,6 @@
 package com.lahuca.laneinstance.game;
 
-import com.lahuca.lane.connection.packet.GameStatusUpdatePacket;
+import com.lahuca.lane.connection.request.payloads.request.GameStatusUpdate;
 import com.lahuca.lane.game.LaneGame;
 import com.lahuca.lane.queue.QueueType;
 import com.lahuca.lane.records.GameRecord;
@@ -111,7 +111,7 @@ public interface InstanceGame extends GameLifecycle, LaneGame, RecordConverter<G
      * Send the current game data to the Controller.
      */
     default void sendGameStatus() {
-        LaneInstance.getInstance().getConnection().sendRequestPacket(id -> new GameStatusUpdatePacket(id, convertRecord()), null); // TODO Handle error?
+        LaneInstance.getInstance().getConnection().sendRequestPacket(new GameStatusUpdate(convertRecord()), null); // TODO Handle error?
     }
 
 }

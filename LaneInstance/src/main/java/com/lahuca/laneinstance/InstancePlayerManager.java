@@ -1,10 +1,12 @@
 package com.lahuca.laneinstance;
 
-import com.lahuca.lane.connection.packet.*;
-import com.lahuca.lane.connection.packet.data.SavedLocalePacket;
+import com.lahuca.lane.connection.packet.SendMessagePacket;
 import com.lahuca.lane.connection.request.ResponseErrorException;
+import com.lahuca.lane.connection.request.payloads.request.*;
+import com.lahuca.lane.connection.request.payloads.request.Queue;
 import com.lahuca.lane.data.profile.ProfileType;
 import com.lahuca.lane.game.Slottable;
+import com.lahuca.lane.queue.QueueRequest;
 import com.lahuca.lane.queue.QueueRequestParameter;
 import com.lahuca.lane.queue.QueueRequestParameters;
 import com.lahuca.lane.queue.QueueType;
@@ -13,6 +15,7 @@ import com.lahuca.lane.records.ProfileRecord;
 import com.lahuca.laneinstance.events.*;
 import com.lahuca.laneinstance.game.InstanceGame;
 import net.kyori.adventure.text.Component;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
 import java.util.concurrent.CancellationException;
@@ -20,6 +23,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 public class InstancePlayerManager implements Slottable {
 
@@ -82,10 +86,8 @@ public class InstancePlayerManager implements Slottable {
      * @param uuid the UUID of the player
      * @return a {@link CompletableFuture} with the optional of the player record
      */
-    public CompletableFuture<Optional<PlayerRecord>> getPlayerRecord(UUID uuid) {
-        Objects.requireNonNull(uuid, "uuid must not be null");
-        return instance.getConnection().<PlayerRecord>sendRequestPacket(id -> new RequestInformationPacket.Player(id, uuid), null).getResult()
-                .thenApply(Optional::ofNullable);
+    public CompletableFuture<Optional<PlayerRecord>> getPlayerRecord(@NotNull UUID uuid) {
+        return instance.getConnection().sendRequestPacket(new GetRequest.GetPlayer(uuid), null).getOptionalResult();
     }
 
     /**
@@ -94,17 +96,9 @@ public class InstancePlayerManager implements Slottable {
      * @param networkProfile the NetworkProfileUUID of the player
      * @return a {@link CompletableFuture} with the optional of the player record
      */
-    public CompletableFuture<Optional<PlayerRecord>> getNetworkProfilesPlayerRecord(UUID networkProfile) {
-        Objects.requireNonNull(networkProfile, "networkProfile must not be null");
-
-        return getNetworkProfilesUUID(networkProfile)
-                .thenCompose(playerOpt -> playerOpt
-                        .map(player ->
-                                instance.getConnection().<PlayerRecord>sendRequestPacket(id ->
-                                        new RequestInformationPacket.Player(id, player), null).getResult().thenApply(Optional::ofNullable)
-                        )
-                        .orElse(CompletableFuture.completedFuture(Optional.empty()))
-                );
+    public CompletableFuture<Optional<PlayerRecord>> getNetworkProfilesPlayerRecord(@NotNull UUID networkProfile) {
+        return getNetworkProfilesUUID(networkProfile).thenCompose(opt ->
+                opt.map(this::getPlayerRecord).orElse(CompletableFuture.completedFuture(Optional.empty())));
     }
 
     /**
@@ -113,9 +107,9 @@ public class InstancePlayerManager implements Slottable {
      * @param networkProfile The NetworkProfile UUID
      * @return a {@link CompletableFuture} with the optional of the player's name
      */
-    public CompletableFuture<Optional<String>> getNetworkProfilesUsername(UUID networkProfile) {
-        return getNetworkProfilesUUID(networkProfile).thenCompose(profileOpt -> profileOpt.map(this::getPlayerUsername)
-                .orElse(CompletableFuture.completedFuture(Optional.empty())));
+    public CompletableFuture<Optional<String>> getNetworkProfilesUsername(@NotNull UUID networkProfile) {
+        return getNetworkProfilesUUID(networkProfile).thenCompose(opt ->
+                opt.map(this::getPlayerUsername).orElse(CompletableFuture.completedFuture(Optional.empty())));
     }
 
     /**
@@ -124,7 +118,7 @@ public class InstancePlayerManager implements Slottable {
      * @param networkProfile The NetworkProfile UUID
      * @return a {@link CompletableFuture} with the optional of the player's uuid
      */
-    public CompletableFuture<Optional<UUID>> getNetworkProfilesUUID(UUID networkProfile) {
+    public CompletableFuture<Optional<UUID>> getNetworkProfilesUUID(@NotNull UUID networkProfile) {
         return LaneInstance.getInstance().getDataManager().getProfileData(networkProfile)
                 .thenApply(profileOpt -> profileOpt.map(InstanceProfileData::getFirstSuperProfile));
     }
@@ -134,8 +128,8 @@ public class InstancePlayerManager implements Slottable {
      *
      * @return a {@link CompletableFuture} with the player records
      */
-    public CompletableFuture<ArrayList<PlayerRecord>> getAllPlayerRecords() {
-        return instance.getConnection().<ArrayList<PlayerRecord>>sendRequestPacket(RequestInformationPacket.Players::new, null).getResult();
+    public CompletableFuture<List<PlayerRecord>> getAllPlayerRecords() {
+        return instance.getConnection().sendRequestPacket(GetRequest.GetPlayers.INSTANCE, null).getResult();
     }
 
     /**
@@ -145,10 +139,8 @@ public class InstancePlayerManager implements Slottable {
      * @param uuid the player's UUID.
      * @return a {@link CompletableFuture} with an {@link Optional}, if data has been found the optional is populated with the username; otherwise it is empty.
      */
-    public CompletableFuture<Optional<String>> getPlayerUsername(UUID uuid) {
-        Objects.requireNonNull(uuid, "uuid cannot be null");
-        return instance.getConnection().<String>sendRequestPacket(id -> new RequestInformationPacket.PlayerUsername(id, uuid), null)
-                .getResult().thenApply(Optional::ofNullable);
+    public CompletableFuture<Optional<String>> getPlayerUsername(@NotNull UUID uuid) {
+        return instance.getConnection().sendRequestPacket(new GetRequest.GetPlayerUsername(uuid), null).getOptionalResult();
     }
 
     /**
@@ -158,10 +150,8 @@ public class InstancePlayerManager implements Slottable {
      * @param username the player's username
      * @return a {@link CompletableFuture} with an {@link Optional}, if data has been found, the optional is populated with the UUID; otherwise it is empty
      */
-    public CompletableFuture<Optional<UUID>> getPlayerUuid(String username) {
-        Objects.requireNonNull(username, "username cannot be null");
-        return instance.getConnection().<String>sendRequestPacket(id -> new RequestInformationPacket.PlayerUuid(id, username), null)
-                .getResult().thenApply(val -> val == null ? Optional.empty() : Optional.of(UUID.fromString(val)));
+    public CompletableFuture<Optional<UUID>> getPlayerUuid(@NotNull String username) {
+        return instance.getConnection().sendRequestPacket(new GetRequest.GetPlayerUuid(username), null).getOptionalResult();
     }
 
     /**
@@ -171,10 +161,9 @@ public class InstancePlayerManager implements Slottable {
      * @param uuid the player's UUID
      * @return a {@link CompletableFuture} with an {@link Optional}, if data has been found, the optional is populated with the network profile; otherwise it is empty
      */
-    public CompletableFuture<Optional<InstanceProfileData>> getPlayerNetworkProfile(UUID uuid) {
-        Objects.requireNonNull(uuid, "uuid cannot be null");
-        return instance.getConnection().<ProfileRecord>sendRequestPacket(id -> new RequestInformationPacket.PlayerNetworkProfile(id, uuid), null)
-                .getResult().thenApply(val -> val == null ? Optional.empty() : Optional.of(new InstanceProfileData(val)));
+    public CompletableFuture<Optional<InstanceProfileData>> getPlayerNetworkProfile(@NotNull UUID uuid) {
+        return instance.getConnection().sendRequestPacket(new ProfileRequest.GetNetworkProfile(uuid), null)
+                .getOptionalResult().thenApply(rec -> rec.map(InstanceProfileData::new));
     }
 
     private void disconnectPlayer(UUID uuid, Component message) {
@@ -190,9 +179,7 @@ public class InstancePlayerManager implements Slottable {
      * @param record       the player record containing the details of the player to be registered
      * @param registerData additional data that is to be used upon the first join of the player
      */
-    public void registerPlayer(PlayerRecord record, InstancePlayer.RegisterData registerData) {
-        Objects.requireNonNull(record, "record must not be null");
-        Objects.requireNonNull(registerData, "registerData must not be null");
+    public void registerPlayer(@NotNull PlayerRecord record, @NotNull InstancePlayer.RegisterData registerData) {
         getInstancePlayer(record.uuid()).ifPresentOrElse(player -> {
             player.applyRecord(record);
             player.setRegisterData(registerData);
@@ -216,7 +203,7 @@ public class InstancePlayerManager implements Slottable {
     private void applyQueueType(UUID uuid, InstanceGame game, QueueType queueType) {
         Objects.requireNonNull(uuid, "uuid must not be null");
         Objects.requireNonNull(queueType, "queueType must not be null");
-        switch(queueType) {
+        switch (queueType) {
             case ONLINE -> {
                 online.add(uuid);
                 players.remove(uuid);
@@ -233,7 +220,7 @@ public class InstancePlayerManager implements Slottable {
                 playing.add(uuid);
             }
         }
-        if(game != null) game.applyQueueType(uuid, queueType);
+        if (game != null) game.applyQueueType(uuid, queueType);
         sendInstanceStatus.run();
     }
 
@@ -249,7 +236,7 @@ public class InstancePlayerManager implements Slottable {
             Optional<InstanceGame> game = player.getRegisterData().getGameId().flatMap(instance::getInstanceGame);
             // When game is present, then the player tries to join a game, otherwise this instance.
             // First check whether if it has a reservation
-            if(!containsReserved(uuid) || (game.isPresent() && !game.get().containsReserved(uuid))) {
+            if (!containsReserved(uuid) || (game.isPresent() && !game.get().containsReserved(uuid))) {
                 disconnectPlayer(uuid, Component.text("Got no reservation")); // TODO Translate
                 return;
             }
@@ -263,27 +250,27 @@ public class InstancePlayerManager implements Slottable {
             InstancePlayerListType oldGameListType = oldGame.map(obj -> obj.getGamePlayerListType(player.getUuid())).orElse(InstancePlayerListType.NONE);
             InstancePlayerListType newListType = InstancePlayerListType.fromQueueType(queueType);
             try {
-                instance.getConnection().<Void>sendRequestPacket(id -> new QueueFinishedPacket(id, uuid, game.map(InstanceGame::getGameId).orElse(null)), null).getFutureResult().get();
+                instance.getConnection().sendRequestPacket(new QueueFinished(uuid, game.map(InstanceGame::getGameId).orElse(null)), null).getRawResult().get();
                 // Now apply the queue type
                 applyQueueType(uuid, game.orElse(null), queueType);
                 // First check if we are joining a game or not
-                if(game.isPresent()) {
+                if (game.isPresent()) {
                     // We try to join a game
-                    if(!instanceSwitched) {
+                    if (!instanceSwitched) {
                         // We were already on this instance
-                        if(oldGame.isPresent() && gameSwitched) {
+                        if (oldGame.isPresent() && gameSwitched) {
                             // We switched game, but we were already playing on one. Quit first
                             oldGame.get().onQuit(player);
                             oldGame.get().removeReserved(uuid);
                             instance.handleInstanceEvent(new InstanceQuitGameEvent(player, oldGame.get()));
                         }
-                        if(oldInstanceListType != newListType) {
+                        if (oldInstanceListType != newListType) {
                             // Okay so we switched queue type of the instance
                             instance.handleInstanceEvent(new InstanceSwitchQueueTypeEvent(player, oldInstanceListType, queueType));
                         }
-                        if(!gameSwitched) {
+                        if (!gameSwitched) {
                             // We were already on the same game
-                            if(oldGameListType != newListType) {
+                            if (oldGameListType != newListType) {
                                 // Okay so we switched queue type of the game
                                 game.get().onSwitchQueueType(player, oldGameListType, queueType, parameter);
                                 instance.handleInstanceEvent(new InstanceSwitchGameQueueTypeEvent(player, game.get(), oldGameListType, queueType));
@@ -303,15 +290,15 @@ public class InstancePlayerManager implements Slottable {
                     }
                 } else {
                     // We try to join the instance only, check whether we just joined new
-                    if(!instanceSwitched) {
+                    if (!instanceSwitched) {
                         // Ahh, so we were already on here
                         // If we were in a game, go out of it
-                        if(oldGame.isPresent()) {
+                        if (oldGame.isPresent()) {
                             oldGame.get().onQuit(player);
                             oldGame.get().removeReserved(uuid);
                             instance.handleInstanceEvent(new InstanceQuitGameEvent(player, oldGame.get()));
                         }
-                        if(oldInstanceListType != newListType) {
+                        if (oldInstanceListType != newListType) {
                             // Different queue type
                             instance.handleInstanceEvent(new InstanceSwitchQueueTypeEvent(player, oldInstanceListType, queueType));
                             return;
@@ -322,9 +309,9 @@ public class InstancePlayerManager implements Slottable {
                     // We switched, normal join
                     instance.handleInstanceEvent(new InstanceJoinEvent(player, queueType));
                 }
-            } catch(ResponseErrorException e) {
+            } catch (ResponseErrorException e) {
                 disconnectPlayer(uuid, Component.text("Queue not finished")); // TODO Translate
-            } catch(InterruptedException | ExecutionException | CancellationException e) {
+            } catch (InterruptedException | ExecutionException | CancellationException e) {
                 disconnectPlayer(uuid, Component.text("Could not process queue")); // TODO Translate
             }
         }, () -> {
@@ -358,19 +345,19 @@ public class InstancePlayerManager implements Slottable {
      * @param uuid the player's uuid
      * @return a {@link CompletableFuture} that completes once the player has been removed from the game, or completes exceptionally if an error occurs.
      */
-    public CompletableFuture<Void> quitGame(UUID uuid) {
+    public CompletableFuture<Void> quitGame(@NotNull UUID uuid) {
         Optional<InstancePlayer> playerOpt = getInstancePlayer(uuid);
-        if(playerOpt.isEmpty())
+        if (playerOpt.isEmpty())
             return CompletableFuture.failedFuture(new IllegalArgumentException("Player does not exist"));
         InstancePlayer player = playerOpt.get();
         Optional<InstanceGame> gameOpt = player.getGame();
-        if(gameOpt.isEmpty())
+        if (gameOpt.isEmpty())
             return CompletableFuture.failedFuture(new IllegalArgumentException("Player is not in a game"));
         InstanceGame game = gameOpt.get();
         game.onQuit(player);
         game.removeReserved(uuid);
         instance.handleInstanceEvent(new InstanceQuitGameEvent(player, game));
-        return instance.getConnection().<Void>sendRequestPacket(id -> new GameQuitPacket(id, uuid), null).getResult(); // TODO What if failed??
+        return instance.getConnection().sendRequestPacket(new GameQuit(uuid), null).getResult(); // TODO What if failed??
     }
 
     /**
@@ -380,13 +367,13 @@ public class InstancePlayerManager implements Slottable {
      * @param networkProfile the network profile for whom the saved locale is to be fetched; must not be null.
      * @return a {@link CompletableFuture} containing an optional with the profile's saved locale if available, otherwise an empty optional.
      */
-    public CompletableFuture<Optional<Locale>> getSavedLocale(InstanceProfileData networkProfile) {
-        Objects.requireNonNull(networkProfile, "networkProfile cannot be null");
-        if(networkProfile.getType() != ProfileType.NETWORK)
+    public CompletableFuture<Optional<Locale>> getSavedLocale(@NotNull InstanceProfileData networkProfile) {
+        if (networkProfile.getType() != ProfileType.NETWORK)
             throw new IllegalArgumentException("networkProfile must be a network profile");
-        return instance.getConnection().<String>sendRequestPacket(id -> new SavedLocalePacket.Get(id, networkProfile.getId()), null)
+        return instance.getConnection().sendRequestPacket(new GetRequest.GetSavedLocale(networkProfile.getId()), null)
                 .getResult().handle((data, ex) -> {
-                    if(ex != null) return Optional.empty(); // TODO This is not really good to do!
+                    if (ex != null)
+                        return Optional.empty(); // TODO This is not really good to do!
                     return Optional.ofNullable(data).map(Locale::forLanguageTag);
                 });
     }
@@ -398,12 +385,10 @@ public class InstancePlayerManager implements Slottable {
      * @param locale         the new locale to be saved for the network profile. Must not be null.
      * @return a {@link CompletableFuture} that completes once the locale is successfully saved, or completes exceptionally if an error occurs.
      */
-    public CompletableFuture<Void> setSavedLocale(InstanceProfileData networkProfile, Locale locale) {
-        Objects.requireNonNull(networkProfile, "networkProfile cannot be null");
-        Objects.requireNonNull(locale, "locale cannot be null");
-        if(networkProfile.getType() != ProfileType.NETWORK)
+    public CompletableFuture<Void> setSavedLocale(@NotNull InstanceProfileData networkProfile, @NotNull Locale locale) {
+        if (networkProfile.getType() != ProfileType.NETWORK)
             throw new IllegalArgumentException("networkProfile must be a network profile");
-        return instance.getConnection().<Void>sendRequestPacket(id -> new SavedLocalePacket.Set(id, networkProfile.getId(), locale.toLanguageTag()), null).getResult();
+        return instance.getConnection().sendRequestPacket(new SetSavedLocale(networkProfile.getId(), locale.toLanguageTag()), null).getResult();
     }
 
     /**
@@ -577,10 +562,10 @@ public class InstancePlayerManager implements Slottable {
      * @return the player list type, {@link InstancePlayerListType#NONE} if not in a list
      */
     public InstancePlayerListType getInstancePlayerListType(UUID player) {
-        if(playing.contains(player)) return InstancePlayerListType.PLAYING;
-        if(players.contains(player)) return InstancePlayerListType.PLAYERS;
-        if(online.contains(player)) return InstancePlayerListType.ONLINE;
-        if(reserved.containsKey(player)) return InstancePlayerListType.RESERVED;
+        if (playing.contains(player)) return InstancePlayerListType.PLAYING;
+        if (players.contains(player)) return InstancePlayerListType.PLAYERS;
+        if (online.contains(player)) return InstancePlayerListType.ONLINE;
+        if (reserved.containsKey(player)) return InstancePlayerListType.RESERVED;
         return InstancePlayerListType.NONE;
     }
 
@@ -595,8 +580,8 @@ public class InstancePlayerManager implements Slottable {
      * @param requestParameters the queue request parameters
      * @return a {@link CompletableFuture} with a void to signify success: the player has been queued
      */
-    public CompletableFuture<Void> queue(UUID playerId, QueueRequestParameters requestParameters) {
-        return instance.getConnection().<Void>sendRequestPacket(id -> new QueueRequestPacket(id, playerId, requestParameters), null).getResult();
+    public CompletableFuture<Void> queue(@NotNull UUID playerId, QueueRequestParameters requestParameters) {
+        return instance.getConnection().sendRequestPacket(new Queue(playerId, requestParameters), null).getResult();
     }
 
     // TODO Set locale in Paper.

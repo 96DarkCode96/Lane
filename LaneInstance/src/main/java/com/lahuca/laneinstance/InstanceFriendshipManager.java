@@ -2,11 +2,12 @@ package com.lahuca.laneinstance;
 
 import com.lahuca.lane.FriendshipInvitation;
 import com.lahuca.lane.connection.Connection;
-import com.lahuca.lane.connection.packet.FriendshipPacket;
+import com.lahuca.lane.connection.request.payloads.request.FriendRequest;
 import com.lahuca.lane.records.RelationshipRecord;
+import org.jetbrains.annotations.NotNull;
 
-import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 public class InstanceFriendshipManager {
@@ -29,16 +30,6 @@ public class InstanceFriendshipManager {
     // TODO Maybee do input checking before sending?
 
     /**
-     * Retrieves all invitations
-     *
-     * @return a {@link CompletableFuture} with a map of invitations
-     */
-    public CompletableFuture<List<FriendshipInvitation>> getInvitations() {
-        return connection().<List<FriendshipInvitation>>sendRequestPacket(id ->
-                new FriendshipPacket.GetInvitations(id, null, null,  null), null).getResult();
-    }
-
-    /**
      * Retrieves all invitations for the player's network profile.
      *
      * @param player           the player
@@ -46,9 +37,8 @@ public class InstanceFriendshipManager {
      * @param includeInvited   if the player should be invited
      * @return the map
      */
-    public CompletableFuture<List<FriendshipInvitation>> getInvitations(InstancePlayer player, boolean includeRequester, boolean includeInvited) {
-        return connection().<List<FriendshipInvitation>>sendRequestPacket(id ->
-                new FriendshipPacket.GetInvitations(id, player.getUuid(), includeRequester, includeInvited), null).getResult();
+    public CompletableFuture<List<FriendshipInvitation>> getInvitations(@NotNull InstancePlayer player, boolean includeRequester, boolean includeInvited) {
+        return connection().sendRequestPacket(new FriendRequest.GetInvitations(player.getUuid(), includeRequester, includeInvited), null).getResult();
     }
 
     /**
@@ -57,8 +47,8 @@ public class InstanceFriendshipManager {
      * @param invitation the invitation
      * @return a {@link CompletableFuture} with the name of the requester if present, null otherwise
      */
-    public CompletableFuture<String> containsInvitation(FriendshipInvitation invitation) {
-        return connection().<String>sendRequestPacket(id -> new FriendshipPacket.ContainsInvitation(id, invitation), null).getResult();
+    public CompletableFuture<String> containsInvitation(@NotNull FriendshipInvitation invitation) {
+        return connection().sendRequestPacket(new FriendRequest.ContainsInvitation(invitation), null).getResult();
     }
 
     /**
@@ -67,8 +57,8 @@ public class InstanceFriendshipManager {
      * @param invitation the invitation
      * @return a {@link CompletableFuture} that completes once the invitation has been invalidated.
      */
-    public CompletableFuture<Void> invalidateInvitation(FriendshipInvitation invitation) {
-        return connection().<Void>sendRequestPacket(id -> new FriendshipPacket.InvalidateInvitation(id, invitation), null).getResult();
+    public CompletableFuture<Void> invalidateInvitation(@NotNull FriendshipInvitation invitation) {
+        return connection().sendRequestPacket(new FriendRequest.InvalidateInvitation(invitation), null).getResult();
     }
 
     /**
@@ -78,8 +68,8 @@ public class InstanceFriendshipManager {
      * @param username   the username of the requester
      * @return a {@link CompletableFuture} that completes once the invitation has been sent.
      */
-    public CompletableFuture<Void> invite(FriendshipInvitation invitation, String username) {
-        return connection().<Void>sendRequestPacket(id -> new FriendshipPacket.Invite(id, invitation, username), null).getResult();
+    public CompletableFuture<Void> invite(@NotNull FriendshipInvitation invitation, @NotNull String username) {
+        return connection().sendRequestPacket(new FriendRequest.Invite(invitation, username), null).getResult();
     }
 
     /**
@@ -88,11 +78,8 @@ public class InstanceFriendshipManager {
      * @param invitation the invitation
      * @return a {@link CompletableFuture} that completes once the invitation has been accepted.
      */
-    public CompletableFuture<Void> acceptInvitation(FriendshipInvitation invitation) {
-        if (invitation.requester() == null || invitation.invited() == null) {
-            return CompletableFuture.completedFuture(null);
-        }
-        return connection().<Void>sendRequestPacket(id -> new FriendshipPacket.AcceptInvitation(id, invitation), null).getResult();
+    public CompletableFuture<Void> acceptInvitation(@NotNull FriendshipInvitation invitation) {
+        return connection().sendRequestPacket(new FriendRequest.AcceptInvitation(invitation), null).getResult();
     }
 
     /**
@@ -102,7 +89,7 @@ public class InstanceFriendshipManager {
      * @return a {@link CompletableFuture} that completes with the friendship record, it is null when the friendship is not present.
      */
     public CompletableFuture<RelationshipRecord> getFriendship(long friendshipId) {
-        return connection().<RelationshipRecord>sendRequestPacket(id -> new FriendshipPacket.GetFriendship(id, friendshipId), null).getResult();
+        return connection().sendRequestPacket(new FriendRequest.GetFriendship(friendshipId), null).getResult();
     }
 
     /**
@@ -119,9 +106,9 @@ public class InstanceFriendshipManager {
      * @param player the player
      * @return a CompletableFuture that has a Collection with the friendships, the Collection is empty when the player has no friendships.
      */
-    public CompletableFuture<Collection<RelationshipRecord>> getFriendships(InstancePlayer player) {
+    public CompletableFuture<Set<RelationshipRecord>> getFriendships(@NotNull InstancePlayer player) {
         // Fetch the friendship IDs
-        return connection().<Collection<RelationshipRecord>>sendRequestPacket(id -> new FriendshipPacket.GetFriendships(id, player.getUuid()), null).getResult();
+        return connection().sendRequestPacket(new FriendRequest.GetFriendships(player.getUuid()), null).getResult();
     }
 
     /**
@@ -132,7 +119,7 @@ public class InstanceFriendshipManager {
      * @return a {@link CompletableFuture} that completes once the friendship has been removed.
      */
     public CompletableFuture<Void> removeFriendship(long friendshipId) {
-        return connection().<Void>sendRequestPacket(id -> new FriendshipPacket.RemoveFriendship(id, friendshipId), null).getResult();
+        return connection().sendRequestPacket(new FriendRequest.RemoveFriendship(friendshipId), null).getResult();
     }
 
 }

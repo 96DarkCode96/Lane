@@ -3,12 +3,15 @@ package com.lahuca.laneinstance;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.lahuca.lane.LanePlayer;
 import com.lahuca.lane.ReconnectConnection;
-import com.lahuca.lane.connection.InputPacket;
-import com.lahuca.lane.connection.packet.*;
-import com.lahuca.lane.connection.request.RequestPacket;
+import com.lahuca.lane.connection.Packet;
+import com.lahuca.lane.connection.netty.PacketListener;
+import com.lahuca.lane.connection.packet.InstanceUpdatePlayerPacket;
+import com.lahuca.lane.connection.packet.QueueCancelledPacket;
+import com.lahuca.lane.connection.packet.party.*;
+import com.lahuca.lane.connection.request.RequestHelper;
 import com.lahuca.lane.connection.request.ResponseError;
-import com.lahuca.lane.connection.request.ResponsePacket;
-import com.lahuca.lane.connection.request.result.VoidResultPacket;
+import com.lahuca.lane.connection.request.payloads.request.GameShutdown;
+import com.lahuca.lane.connection.request.payloads.request.InstanceJoin;
 import com.lahuca.lane.events.LaneEvent;
 import com.lahuca.lane.queue.QueueRequest;
 import com.lahuca.lane.records.PartyRecord;
@@ -17,17 +20,18 @@ import com.lahuca.laneinstance.events.QueueCancelledEvent;
 import com.lahuca.laneinstance.events.party.*;
 import com.lahuca.laneinstance.game.InstanceGame;
 import net.kyori.adventure.text.Component;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Consumer;
 
-public class InstanceInputPacket implements Consumer<InputPacket> {
+public class InstanceInputPacket implements PacketListener {
 
-    private final LaneInstance instance;
+    private final @NotNull LaneInstance instance;
     private final Cache<Long, InstanceParty> partyReplicas;
 
-    public InstanceInputPacket(LaneInstance instance, Cache<Long, InstanceParty> partyReplicas) {
+    public InstanceInputPacket(@NotNull LaneInstance instance, Cache<Long, InstanceParty> partyReplicas) {
         this.instance = instance;
         this.partyReplicas = partyReplicas;
     }
@@ -40,18 +44,6 @@ public class InstanceInputPacket implements Consumer<InputPacket> {
         return instance.getInstanceGame(gameId);
     }
 
-    private void sendSimpleResult(long requestId, ResponseError error) {
-        instance.sendController(new VoidResultPacket(requestId, error));
-    }
-
-    private void sendSimpleResult(RequestPacket request, ResponseError error) {
-        sendSimpleResult(request.getRequestId(), error);
-    }
-
-    public CompletableFuture<Void> unregisterGame(long gameId) {
-        return instance.unregisterGame(gameId);
-    }
-
     public <E extends LaneEvent> CompletableFuture<E> handleInstanceEvent(E event) {
         return instance.handleInstanceEvent(event);
     }
@@ -60,14 +52,111 @@ public class InstanceInputPacket implements Consumer<InputPacket> {
         instance.disconnectPlayer(player, reason);
     }
 
-    public ReconnectConnection getConnection() {
-        return instance.getConnection();
+    @Override
+    public void onConnect() {
+        instance.onConnect();
     }
 
     @Override
-    public void accept(InputPacket input) {
-        switch (input.packet()) {
-            case InstanceJoinPacket packet -> {
+    public void handleGenericPacket(@NotNull Packet inPacket, @Nullable String from) {
+        switch (inPacket) {
+            case InstanceUpdatePlayerPacket(PlayerRecord playerRecord) ->
+                    getPlayerManager().getInstancePlayer(playerRecord.uuid()).ifPresent(player -> player.applyRecord(playerRecord));
+            case QueueCancelledPacket(UUID player, QueueRequest queue, boolean disconnected) ->
+                    getPlayerManager().getInstancePlayer(player).ifPresent(current ->
+                            handleInstanceEvent(new QueueCancelledEvent(current, queue, disconnected)));
+            case PartyEventPacket packet -> {
+                InstanceParty party = partyReplicas.getIfPresent(packet.partyId());
+                if (party != null) {
+                    switch (packet) {
+                        case S2CPartyAcceptInvitationPacket(
+                                long partyId, UUID player, PartyRecord value
+                        ) -> {
+                            party.applyRecord(value);
+                            getPlayerManager().getInstancePlayer(player).ifPresent(current -> {
+                                handleInstanceEvent(new PartyAcceptInvitationEvent(party, current)); // TODO Only when player is online?
+                            });
+                        }
+                        case S2CPartyAddInvitationPacket(
+                                long partyId, UUID invited, PartyRecord value
+                        ) -> {
+                            party.applyRecord(value);
+                            getPlayerManager().getInstancePlayer(invited).ifPresent(current -> {
+                                handleInstanceEvent(new PartyAddInvitationEvent(party, current)); // TODO Only when player is online?
+                            });
+                        }
+                        case S2CPartyCreatePacket(long partyId, UUID player, PartyRecord value) -> {
+                            party.applyRecord(value);
+                            getPlayerManager().getInstancePlayer(player).ifPresent(current -> {
+                                handleInstanceEvent(new PartyCreateEvent(party, current)); // TODO Only when player is online?
+                            });
+                        }
+                        case S2CPartyDenyInvitationPacket(
+                                long partyId, UUID player, PartyRecord value
+                        ) -> {
+                            party.applyRecord(value);
+                            getPlayerManager().getInstancePlayer(player).ifPresent(current -> {
+                                handleInstanceEvent(new PartyDenyInvitationEvent(party, current)); // TODO Only when player is online?
+                            });
+                        }
+                        case S2CPartyDisbandPacket(long partyId) -> {
+                            party.removeReplicated();
+                            partyReplicas.invalidate(partyId);
+                            handleInstanceEvent(new PartyDisbandEvent(party));
+                        }
+                        case S2CPartyJoinPlayerPacket(long partyId, UUID player, PartyRecord value) -> {
+                            party.applyRecord(value);
+                            getPlayerManager().getInstancePlayer(player).ifPresent(current -> {
+                                handleInstanceEvent(new PartyJoinPlayerEvent(party, current)); // TODO Only when player is online?
+                            });
+                        }
+                        case S2CPartyRemovePlayerPacket(
+                                long partyId, UUID player, PartyRecord value
+                        ) -> {
+                            party.applyRecord(value);
+                            getPlayerManager().getInstancePlayer(player).ifPresent(current -> {
+                                handleInstanceEvent(new PartyRemovePlayerEvent(party, current)); // TODO Only when player is online?
+                            });
+                        }
+                        case S2CPartySetInvitationsOnlyPacket(
+                                long partyId, boolean invitationsOnly, PartyRecord value
+                        ) -> {
+                            party.applyRecord(value);
+                            handleInstanceEvent(new PartySetInvitationsOnlyEvent(party, invitationsOnly));
+
+                        }
+                        case S2CPartySetOwnerPacket(long partyId, UUID player, PartyRecord value) -> {
+                            party.applyRecord(value);
+                            getPlayerManager().getInstancePlayer(player).ifPresent(current -> {
+                                handleInstanceEvent(new PartySetOwnerEvent(party, current)); // TODO Only when player is online?
+                            });
+                        }
+                        case S2CPartyWarpPacket(long partyId) -> {
+                            handleInstanceEvent(new PartyWarpEvent(party));
+                        }
+
+                        default -> throw new IllegalStateException("Unexpected value: " + packet);
+                    }
+                } else {
+                    if (packet instanceof S2CPartyCreatePacket(
+                            long partyId, UUID player, PartyRecord value
+                    )) {
+                        InstanceParty newParty = new InstanceParty(value);
+                        partyReplicas.put(partyId, newParty);
+                        getPlayerManager().getInstancePlayer(player).ifPresent(current -> {
+                            handleInstanceEvent(new PartyCreateEvent(newParty, current)); // TODO Only when player is online?
+                        });
+                    }
+                }
+            }
+            default -> throw new IllegalStateException("Unexpected value: " + inPacket);
+        }
+    }
+
+    @Override
+    public void handleRequest(@NotNull RequestHelper helper) {
+        switch (helper.request()) {
+            case InstanceJoin packet -> {
                 // TODO This all assumes we do all party members one at a time!!
                 // Check if we can even join that queue type
                 HashSet<LanePlayer> kickable = null;
@@ -77,14 +166,14 @@ public class InstanceInputPacket implements Consumer<InputPacket> {
                     // Cannot grant slot yet, check if we even can join
                     if (!getPlayerManager().isQueueJoinable(packet.queueType())) {
                         // We cannot join the queue type
-                        sendSimpleResult(packet, ResponseError.NO_FREE_SLOTS);
+                        helper.error(ResponseError.NO_FREE_SLOTS);
                         return;
                     }
                     // Okay, check if we can kick someone
                     kickable = getPlayerManager().findKickableLanePlayers(playerMap, packet.queueType(), packet.gameId(), getPlayerManager()::getInstancePlayer);
                     if (kickable == null) {
                         // We could not find a slot
-                        sendSimpleResult(packet, ResponseError.NO_FREE_SLOTS);
+                        helper.error(ResponseError.NO_FREE_SLOTS);
                         return;
                     }
                     // Okay so we can kick the given player to join the instance (and game if present). First wait for game checks.
@@ -93,7 +182,7 @@ public class InstanceInputPacket implements Consumer<InputPacket> {
                     // Do the same for the game
                     Optional<InstanceGame> instanceGame = getInstanceGame(packet.gameId());
                     if (instanceGame.isEmpty()) {
-                        sendSimpleResult(packet, ResponseError.INVALID_ID);
+                        helper.error(ResponseError.INVALID_ID);
                         return;
                     }
                     InstanceGame game = instanceGame.get();
@@ -102,7 +191,7 @@ public class InstanceInputPacket implements Consumer<InputPacket> {
                         // Cannot grant slot yet, check if we even can join
                         if (!game.isQueueJoinable(packet.queueType())) {
                             // We cannot join the queue type
-                            sendSimpleResult(packet, ResponseError.NO_FREE_SLOTS);
+                            helper.error(ResponseError.NO_FREE_SLOTS);
                             return;
                         }
                         // Okay, so we need to kick someone
@@ -111,7 +200,7 @@ public class InstanceInputPacket implements Consumer<InputPacket> {
                             kickable = getPlayerManager().findKickableLanePlayers(playerMap, packet.queueType(), packet.gameId(), getPlayerManager()::getInstancePlayer);
                             if (kickable == null) {
                                 // We could not find a slot
-                                sendSimpleResult(packet, ResponseError.NO_FREE_SLOTS);
+                                helper.error(ResponseError.NO_FREE_SLOTS);
                                 return;
                             }
                         }
@@ -126,116 +215,16 @@ public class InstanceInputPacket implements Consumer<InputPacket> {
                 }
                 // We are here, so we can apply it.
                 getPlayerManager().registerPlayer(packet.player(), new InstancePlayer.RegisterData(packet.queueType(), packet.parameter(), packet.gameId()));
-                sendSimpleResult(packet, null);
+                helper.done();
             }
-            case InstanceUpdatePlayerPacket packet -> {
-                PlayerRecord record = packet.playerRecord();
-                getPlayerManager().getInstancePlayer(record.uuid()).ifPresent(player -> player.applyRecord(record));
-            }
-            case GameShutdownRequestPacket(long requestId, long gameId) ->
-                    unregisterGame(gameId).whenComplete((data, ex) -> {
-                        if (ex != null) {
-                            sendSimpleResult(requestId, new ResponseError(ex));
-                        } else {
-                            sendSimpleResult(requestId, null);
-                        }
-                    });
-            case PartyPacket.Event packet -> {
-                InstanceParty party = partyReplicas.getIfPresent(packet.partyId());
-                if (party != null) {
-                    switch (packet) {
-                        case PartyPacket.Event.AcceptInvitation(
-                                long partyId, UUID player, PartyRecord value
-                        ) -> {
-                            party.applyRecord(value);
-                            getPlayerManager().getInstancePlayer(player).ifPresent(current -> {
-                                handleInstanceEvent(new PartyAcceptInvitationEvent(party, current)); // TODO Only when player is online?
-                            });
-                        }
-                        case PartyPacket.Event.AddInvitation(
-                                long partyId, UUID invited, PartyRecord value
-                        ) -> {
-                            party.applyRecord(value);
-                            getPlayerManager().getInstancePlayer(invited).ifPresent(current -> {
-                                handleInstanceEvent(new PartyAddInvitationEvent(party, current)); // TODO Only when player is online?
-                            });
-                        }
-                        case PartyPacket.Event.Create(long partyId, UUID player, PartyRecord value) -> {
-                            party.applyRecord(value);
-                            getPlayerManager().getInstancePlayer(player).ifPresent(current -> {
-                                handleInstanceEvent(new PartyCreateEvent(party, current)); // TODO Only when player is online?
-                            });
-                        }
-                        case PartyPacket.Event.DenyInvitation(
-                                long partyId, UUID player, PartyRecord value
-                        ) -> {
-                            party.applyRecord(value);
-                            getPlayerManager().getInstancePlayer(player).ifPresent(current -> {
-                                handleInstanceEvent(new PartyDenyInvitationEvent(party, current)); // TODO Only when player is online?
-                            });
-                        }
-                        case PartyPacket.Event.Disband(long partyId) -> {
-                            party.removeReplicated();
-                            partyReplicas.invalidate(partyId);
-                            handleInstanceEvent(new PartyDisbandEvent(party));
-                        }
-                        case PartyPacket.Event.JoinPlayer(long partyId, UUID player, PartyRecord value) -> {
-                            party.applyRecord(value);
-                            getPlayerManager().getInstancePlayer(player).ifPresent(current -> {
-                                handleInstanceEvent(new PartyJoinPlayerEvent(party, current)); // TODO Only when player is online?
-                            });
-                        }
-                        case PartyPacket.Event.RemovePlayer(
-                                long partyId, UUID player, PartyRecord value
-                        ) -> {
-                            party.applyRecord(value);
-                            getPlayerManager().getInstancePlayer(player).ifPresent(current -> {
-                                handleInstanceEvent(new PartyRemovePlayerEvent(party, current)); // TODO Only when player is online?
-                            });
-                        }
-                        case PartyPacket.Event.SetInvitationsOnly(
-                                long partyId, boolean invitationsOnly, PartyRecord value
-                        ) -> {
-                            party.applyRecord(value);
-                            handleInstanceEvent(new PartySetInvitationsOnlyEvent(party, invitationsOnly));
-
-                        }
-                        case PartyPacket.Event.SetOwner(long partyId, UUID player, PartyRecord value) -> {
-                            party.applyRecord(value);
-                            getPlayerManager().getInstancePlayer(player).ifPresent(current -> {
-                                handleInstanceEvent(new PartySetOwnerEvent(party, current)); // TODO Only when player is online?
-                            });
-                        }
-                        case PartyPacket.Event.Warp(long partyId) -> {
-                            handleInstanceEvent(new PartyWarpEvent(party));
-                        }
-
-                        default -> throw new IllegalStateException("Unexpected value: " + packet);
-                    }
-                    ;
-                } else {
-                    if (packet instanceof PartyPacket.Event.Create(
-                            long partyId, UUID player, PartyRecord value
-                    )) {
-                        InstanceParty newParty = new InstanceParty(value);
-                        partyReplicas.put(partyId, newParty);
-                        getPlayerManager().getInstancePlayer(player).ifPresent(current -> {
-                            handleInstanceEvent(new PartyCreateEvent(newParty, current)); // TODO Only when player is online?
-                        });
-                    }
-                }
-            }
-            case QueueCancelledPacket(UUID player, QueueRequest queue, boolean disconnected) ->
-                    getPlayerManager().getInstancePlayer(player).ifPresent(current ->
-                            handleInstanceEvent(new QueueCancelledEvent(current, queue, disconnected)));
-            case ResponsePacket<?> response -> {
-                if (!getConnection().retrieveResponse(response.getRequestId(), response.toObjectResponsePacket())) {
-                    // TODO Handle output: failed response
-                }
-            }
-            default -> throw new IllegalStateException("Unexpected value: " + input.packet());
+            case GameShutdown(long gameId) ->
+                    instance.unregisterGame(gameId).whenComplete((data, ex) -> helper.doneExceptionally(ex));
+            default -> throw new IllegalStateException("Unexpected value: " + helper.request());
         }
-
     }
 
+    @NotNull
+    public ReconnectConnection getConnection() {
+        return instance.getConnection();
+    }
 }

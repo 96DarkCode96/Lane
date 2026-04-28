@@ -15,31 +15,51 @@
  */
 package com.lahuca.lane.queue;
 
+import com.lahuca.lane.connection.codec.Codec;
+import com.lahuca.lane.connection.codec.Codecs;
+import io.netty.buffer.ByteBuf;
 import net.kyori.adventure.text.Component;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
-public record QueueRequest(QueueRequestReason reason, Component reasonMessage, QueueRequestParameters parameters, ArrayList<QueueStage> stages) {
+public record QueueRequest(@NotNull QueueRequestReason reason,
+                           @Nullable Component reasonMessage,
+                           @NotNull QueueRequestParameters parameters,
+                           @NotNull List<QueueStage> stages) {
 
-    public QueueRequest(QueueRequestReason reason, QueueRequestParameters parameters) {
-        this(reason, null, parameters, new ArrayList<>());
+    public static final @NotNull Codec<ByteBuf, QueueRequest> CODEC = Codec.composite(
+            Codecs.enumeration(QueueRequestReason.class), QueueRequest::reason,
+            Codecs.nullable(Codecs.COMPONENT), QueueRequest::reasonMessage,
+            QueueRequestParameters.CODEC, QueueRequest::parameters,
+            Codecs.list(QueueStage.CODEC), QueueRequest::stages,
+            QueueRequest::new
+    );
+
+    public QueueRequest(@NotNull QueueRequestReason reason, @NotNull QueueRequestParameters parameters) {
+        this(reason, null, parameters);
     }
 
-    public QueueRequest(QueueRequestReason reason, Component reasonMessage, QueueRequestParameters parameters) {
+    public QueueRequest(@NotNull QueueRequestReason reason, @Nullable Component reasonMessage, @NotNull QueueRequestParameters parameters) {
         this(reason, reasonMessage, parameters, new ArrayList<>());
     }
 
+    @NotNull
     public Optional<Component> getReasonMessage() {
         return Optional.ofNullable(reasonMessage);
     }
 
+    @NotNull
     public Optional<QueueStage> getFirstStage() {
-        return stages == null || stages.isEmpty() ? Optional.empty() : Optional.of(stages.get(stages.size() - 1));
+        return stages.isEmpty() ? Optional.empty() : Optional.of(stages.getLast());
     }
 
+    @NotNull
     public Optional<QueueStage> getLastStage() {
-        return stages == null || stages.isEmpty() ? Optional.empty() : Optional.of(stages.get(0));
+        return stages.isEmpty() ? Optional.empty() : Optional.of(stages.getFirst());
     }
 
 }

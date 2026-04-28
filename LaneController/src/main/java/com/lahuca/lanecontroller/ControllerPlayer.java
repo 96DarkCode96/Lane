@@ -18,16 +18,17 @@ package com.lahuca.lanecontroller;
 import com.lahuca.lane.LanePlayer;
 import com.lahuca.lane.LanePlayerState;
 import com.lahuca.lane.LaneStateProperty;
-import com.lahuca.lane.connection.packet.InstanceJoinPacket;
 import com.lahuca.lane.connection.packet.InstanceUpdatePlayerPacket;
 import com.lahuca.lane.connection.packet.QueueCancelledPacket;
 import com.lahuca.lane.connection.request.ResponseErrorException;
-import com.lahuca.lane.connection.request.result.VoidResultPacket;
+import com.lahuca.lane.connection.request.payloads.request.InstanceJoin;
+import com.lahuca.lane.connection.request.payloads.response.VoidResult;
 import com.lahuca.lane.queue.*;
 import com.lahuca.lane.records.PlayerRecord;
 import com.lahuca.lanecontroller.events.*;
 import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -35,10 +36,10 @@ import java.util.concurrent.ExecutionException;
 
 public class ControllerPlayer implements LanePlayer { // TODO Maybe make generic: ControllerPlayer<T> where T stands for the implemented object in Velocity: Player
 
-    private final UUID uuid;
-    private final String username;
-    private UUID networkProfileUuid;
-    private String nickname;
+    private final @NotNull UUID uuid;
+    private final @NotNull String username;
+    private @NotNull UUID networkProfileUuid;
+    private @Nullable String nickname;
     private QueueRequest queueRequest;
     private String instanceId = null;
     private Long gameId = null;
@@ -49,7 +50,7 @@ public class ControllerPlayer implements LanePlayer { // TODO Maybe make generic
     // The following are only available on the controller
     private boolean networkProcessed = false; // This determines whether the player is fully processed by all plugins upon network join.
 
-    ControllerPlayer(UUID uuid, String username, UUID networkProfileUuid, String nickname) {
+    ControllerPlayer(@NotNull UUID uuid, @NotNull String username, @NotNull UUID networkProfileUuid, @Nullable String nickname) {
         this.uuid = uuid;
         this.username = username;
         this.networkProfileUuid = networkProfileUuid;
@@ -72,7 +73,7 @@ public class ControllerPlayer implements LanePlayer { // TODO Maybe make generic
      *
      * @param networkProfileUuid the UUID to set in the object
      */
-    void setNetworkProfileUuid(UUID networkProfileUuid) {
+    void setNetworkProfileUuid(@NotNull UUID networkProfileUuid) {
         this.networkProfileUuid = networkProfileUuid;
         updateInstancePlayer();
     }
@@ -131,7 +132,7 @@ public class ControllerPlayer implements LanePlayer { // TODO Maybe make generic
      * @param nickname The new nickname to be set.
      */
     @Override
-    public CompletableFuture<Void> setNickname(@NotNull String nickname) {
+    public CompletableFuture<Void> setNickname(@Nullable String nickname) {
         return Controller.getInstance().getPlayerManager().setNickname(networkProfileUuid, nickname).thenApply(success -> {
             this.nickname = nickname;
             updateInstancePlayer();
@@ -299,7 +300,7 @@ public class ControllerPlayer implements LanePlayer { // TODO Maybe make generic
 
                 // Make the reservation
                 setQueueRequest(request);
-                CompletableFuture<Void> future = controller.getConnection().<Void>sendRequestPacket((id) -> new InstanceJoinPacket(id, convertRecord(), joinable.getQueueType(), joinable.getParameter(), resultGameId), resultInstance.getId()).getFutureResult();
+                CompletableFuture<Void> future = controller.getConnection().sendRequestPacket(new InstanceJoin(convertRecord(), joinable.getQueueType(), joinable.getParameter(), resultGameId), resultInstance.getId()).getResult();
                 HashSet<UUID> finalPlayTogetherPlayers = playTogetherPlayers;
                 future.exceptionallyCompose(exception -> {
                     if (exception instanceof ResponseErrorException ex) {

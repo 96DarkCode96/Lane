@@ -15,19 +15,19 @@ public abstract class ProfileData implements RecordConverter<ProfileRecord> { //
 
     private final UUID id;
     private final ProfileType type;
-    protected HashSet<UUID> superProfiles;
+    protected Set<UUID> superProfiles;
     /**
      * The key of the top map is the name of the sub profiles.
      * The sub profiles with that name are the keys of the value.
      * The value of the value determines whether the profile is active.
      */
-    protected HashMap<String, HashMap<UUID, Boolean>> subProfiles;
+    protected Map<String, Map<UUID, Boolean>> subProfiles;
 
     public ProfileData(ProfileRecord record) {
         this(record.id(), record.type(), record.superProfiles(), record.subProfiles());
     }
 
-    public ProfileData(UUID id, ProfileType type, HashSet<UUID> superProfiles, HashMap<String, HashMap<UUID, Boolean>> subProfiles) {
+    public ProfileData(UUID id, ProfileType type, Set<UUID> superProfiles, Map<String, Map<UUID, Boolean>> subProfiles) {
         this.id = id;
         this.type = type;
         this.superProfiles = superProfiles;
@@ -75,11 +75,9 @@ public abstract class ProfileData implements RecordConverter<ProfileRecord> { //
      * @return a {@link CompletableFuture} with the sub profile ID
      */
     public @NotNull CompletableFuture<Set<UUID>> fetchSubProfilesIds(@NotNull String name, boolean active) {
-        Objects.requireNonNull(name, "name cannot be null");
-        HashSet<UUID> subProfiles = getSubProfiles(name, active);
-        if (subProfiles.isEmpty()) {
+        Set<UUID> subProfiles = getSubProfiles(name, active);
+        if (subProfiles.isEmpty())
             return createSubProfile(ProfileType.SUB, name, active).thenApply(ProfileData::getId).thenApply(Set::of);
-        }
         return CompletableFuture.completedFuture(subProfiles);
     }
 
@@ -88,7 +86,7 @@ public abstract class ProfileData implements RecordConverter<ProfileRecord> { //
      *
      * @return the map
      */
-    public Map<String, HashMap<UUID, Boolean>> getSubProfiles() {
+    public Map<String, Map<UUID, Boolean>> getSubProfiles() {
         return Map.copyOf(subProfiles);
     }
 
@@ -98,10 +96,10 @@ public abstract class ProfileData implements RecordConverter<ProfileRecord> { //
      * @param active whether to look for active sub profiles
      * @return the map
      */
-    public HashMap<String, HashSet<UUID>> getSubProfiles(boolean active) {
-        HashMap<String, HashSet<UUID>> profiles = new HashMap<>();
+    public Map<String, Set<UUID>> getSubProfiles(boolean active) {
+        Map<String, Set<UUID>> profiles = new HashMap<>();
         getSubProfiles().forEach((name, map) -> {
-            HashSet<UUID> set = new HashSet<>();
+            Set<UUID> set = new HashSet<>();
             map.forEach((uuid, bool) -> {
                 if (bool == active) set.add(uuid);
             });
@@ -116,7 +114,7 @@ public abstract class ProfileData implements RecordConverter<ProfileRecord> { //
      * @param name the name
      * @return the set
      */
-    public Set<UUID> getSubProfiles(String name) {
+    public Set<UUID> getSubProfiles(@NotNull String name) {
         return getSubProfiles().getOrDefault(name, new HashMap<>()).keySet();
     }
 
@@ -127,8 +125,8 @@ public abstract class ProfileData implements RecordConverter<ProfileRecord> { //
      * @param active whether to look for active sub profiles
      * @return the set
      */
-    public HashSet<UUID> getSubProfiles(String name, boolean active) {
-        HashSet<UUID> set = new HashSet<>();
+    public Set<UUID> getSubProfiles(@NotNull String name, boolean active) {
+        Set<UUID> set = new HashSet<>();
         getSubProfiles().getOrDefault(name, new HashMap<>()).forEach((uuid, bool) -> {
             if (bool == active) set.add(uuid);
         });
@@ -143,8 +141,8 @@ public abstract class ProfileData implements RecordConverter<ProfileRecord> { //
      * @param subProfile the sub profile
      * @return a map with names and their active state
      */
-    public HashMap<String, Boolean> getSubProfileData(UUID subProfile) {
-        HashMap<String, Boolean> data = new HashMap<>();
+    public Map<String, Boolean> getSubProfileData(@NotNull UUID subProfile) {
+        Map<String, Boolean> data = new HashMap<>();
         getSubProfiles().forEach((name, map) -> {
             Boolean active = map.getOrDefault(subProfile, null);
             if (active != null) data.put(name, active);
@@ -161,8 +159,8 @@ public abstract class ProfileData implements RecordConverter<ProfileRecord> { //
      * @param active     whether to look for active sub profiles
      * @return a set with names
      */
-    public HashSet<String> getSubProfileData(UUID subProfile, boolean active) {
-        HashSet<String> data = new HashSet<>();
+    public Set<String> getSubProfileData(@NotNull UUID subProfile, boolean active) {
+        Set<String> data = new HashSet<>();
         getSubProfiles().forEach((name, map) -> {
             Boolean state = map.getOrDefault(subProfile, null);
             if (state != null && state == active) data.add(name);

@@ -15,8 +15,17 @@
  */
 package com.lahuca.lane.records;
 
-import java.util.HashMap;
+import com.lahuca.lane.connection.codec.Codec;
+import com.lahuca.lane.connection.codec.Codecs;
+import io.netty.buffer.ByteBuf;
+import org.jetbrains.annotations.NotNull;
 
-public record PlayerStateRecord(String name,
-								HashMap<String, StatePropertyRecord> properties) {
+import java.util.Map;
+
+public record PlayerStateRecord(@NotNull String name, @NotNull Map<String, StatePropertyRecord> properties) {
+    public static final @NotNull Codec<ByteBuf, PlayerStateRecord> CODEC = Codec.composite(
+            Codecs.STRING, PlayerStateRecord::name,
+            Codecs.map(Codecs.STRING, StatePropertyRecord.CODEC), PlayerStateRecord::properties,
+            PlayerStateRecord::new
+    );
 }

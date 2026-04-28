@@ -15,9 +15,11 @@
  */
 package com.lahuca.lane.connection.packet.connection;
 
+import com.lahuca.lane.connection.Packet;
+
 /**
  * The interface that is tied to connection packets.
  * The packets implementing this interface send over connection information not useful for the applications themselves.
  */
-public interface ConnectionPacket {
+public interface ConnectionPacket extends Packet {
 }

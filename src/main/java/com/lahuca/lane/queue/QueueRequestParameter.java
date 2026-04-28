@@ -15,7 +15,13 @@
  */
 package com.lahuca.lane.queue;
 
+import com.lahuca.lane.connection.codec.Codec;
+import com.lahuca.lane.connection.codec.Codecs;
+import io.netty.buffer.ByteBuf;
+import org.jetbrains.annotations.NotNull;
+
 import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -30,7 +36,12 @@ import java.util.function.Function;
  * <li>Instance ID</li>
  * <li>Instance Type</li></ol>
  */
-public record QueueRequestParameter(HashMap<String, String> data) {
+public record QueueRequestParameter(@NotNull Map<String, String> data) {
+
+    public static final @NotNull Codec<ByteBuf, QueueRequestParameter> CODEC = Codec.composite(
+            Codecs.map(Codecs.STRING, Codecs.STRING), QueueRequestParameter::data,
+            QueueRequestParameter::new
+    );
 
     public Optional<String> instanceId() {
         return Optional.ofNullable(data.get(instanceId));

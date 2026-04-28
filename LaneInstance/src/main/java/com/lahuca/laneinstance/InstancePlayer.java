@@ -2,7 +2,6 @@ package com.lahuca.laneinstance;
 
 import com.lahuca.lane.LanePlayer;
 import com.lahuca.lane.LanePlayerState;
-import com.lahuca.lane.connection.packet.RequestInformationPacket;
 import com.lahuca.lane.connection.packet.SendMessagePacket;
 import com.lahuca.lane.data.ordered.OrderedData;
 import com.lahuca.lane.data.ordered.OrderedDataComponents;
@@ -16,6 +15,7 @@ import com.lahuca.laneinstance.events.NickSetEvent;
 import com.lahuca.laneinstance.game.InstanceGame;
 import com.lahuca.laneinstance.scoreboard.PlayerScoreboard;
 import net.kyori.adventure.text.Component;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -29,6 +29,11 @@ public class InstancePlayer implements LanePlayer {
     // Below are shared with controller
     private final UUID uuid;
     private final String username;
+    //TODO Add default values for the OrderedDataMap
+    private final OrderedDataComponents playerListName = new OrderedDataComponents(d -> d.getPriority() > 0,
+            d -> d.getPriority() == 0, d -> d.getPriority() < 0);
+    private final OrderedDataComponents chatNameData = new OrderedDataComponents();
+    private final OrderedDataMap<Integer> sortPriorityData = new OrderedDataMap<>();
     private UUID networkProfileUuid;
     private String nickname;
     private QueueRequest queueRequest;
@@ -37,18 +42,9 @@ public class InstancePlayer implements LanePlayer {
     private InstancePlayerState state = null;
     private Long partyId = null;
     private int queuePriority;
-
     // Below are instance only
     private RegisterData registerData;
-
     private PlayerScoreboard scoreboard;
-
-    //TODO Add default values for the OrderedDataMap
-    private final OrderedDataComponents playerListName = new OrderedDataComponents(d -> d.getPriority() > 0,
-            d -> d.getPriority() == 0, d -> d.getPriority() < 0);
-    private final OrderedDataComponents chatNameData = new OrderedDataComponents();
-
-    private final OrderedDataMap<Integer> sortPriorityData = new OrderedDataMap<>();
 
 
     InstancePlayer(PlayerRecord record, RegisterData registerData) {
@@ -58,14 +54,6 @@ public class InstancePlayer implements LanePlayer {
         this.username = record.username();
         applyRecord(record);
         this.registerData = registerData;
-    }
-
-    public record RegisterData(QueueType queueType, QueueRequestParameter parameter, Long gameId) {
-
-        public Optional<Long> getGameId() {
-            return Optional.ofNullable(gameId);
-        }
-
     }
 
     /**
@@ -125,22 +113,6 @@ public class InstancePlayer implements LanePlayer {
         return game.get().getGamePlayerListType(uuid);
     }
 
-
-    @Override
-    public Optional<QueueRequest> getQueueRequest() {
-        return Optional.ofNullable(queueRequest);
-    }
-
-    @Override
-    public Optional<String> getInstanceId() {
-        return Optional.ofNullable(instanceId);
-    }
-
-    @Override
-    public Optional<Long> getGameId() {
-        return Optional.ofNullable(gameId);
-    }
-
     /**
      * Returns the game of the player, if it is on this instance.
      * If the player is not in a game, the optional will be empty.
@@ -173,10 +145,6 @@ public class InstancePlayer implements LanePlayer {
         return LaneInstance.getInstance().getDataManager().getProfileData(networkProfileUuid).thenApply(opt -> opt.orElse(null));
     }
 
-    public CompletableFuture<Void> setNetworkProfileUuid(InstanceProfileData profile) {
-        return LaneInstance.getInstance().getDataManager().setNetworkProfile(this, profile);
-    }
-
     @Override
     public Optional<String> getNickname() {
         return Optional.ofNullable(nickname);
@@ -186,6 +154,7 @@ public class InstancePlayer implements LanePlayer {
      * Sets the nickname of the player.
      * First calls the {@link NickPreSetEvent} and then sets the nickname if the event is not cancelled.
      * After the nickname has been updated, the {@link NickSetEvent} is called.
+     *
      * @param nickname the nickname to set
      * @return {@link CompletableFuture} that completes when the nickname has been set or if it has been cancelled.
      */
@@ -193,13 +162,28 @@ public class InstancePlayer implements LanePlayer {
     public CompletableFuture<Void> setNickname(String nickname) {
         NickPreSetEvent preSet = new NickPreSetEvent(this, nickname);
         return LaneInstance.getInstance().handleInstanceEvent(preSet).thenCompose(preSetEvent -> {
-            if(preSetEvent.isCancelled()) return CompletableFuture.completedFuture(null);
+            if (preSetEvent.isCancelled()) return CompletableFuture.completedFuture(null);
             return LaneInstance.getInstance().setNickname(this, nickname)
                     .thenApply(set -> {
                         LaneInstance.getInstance().handleInstanceEvent(new NickSetEvent(this, nickname));
                         return null;
                     });
         });
+    }
+
+    @Override
+    public Optional<QueueRequest> getQueueRequest() {
+        return Optional.ofNullable(queueRequest);
+    }
+
+    @Override
+    public Optional<String> getInstanceId() {
+        return Optional.ofNullable(instanceId);
+    }
+
+    @Override
+    public Optional<Long> getGameId() {
+        return Optional.ofNullable(gameId);
     }
 
     @Override
@@ -210,6 +194,15 @@ public class InstancePlayer implements LanePlayer {
     @Override
     public Optional<Long> getPartyId() {
         return Optional.ofNullable(partyId);
+    }
+
+    @Override
+    public int getQueuePriority() {
+        return queuePriority;
+    }
+
+    public CompletableFuture<Void> setNetworkProfileUuid(@NotNull InstanceProfileData profile) {
+        return LaneInstance.getInstance().getDataManager().setNetworkProfile(this, profile);
     }
 
     /**
@@ -240,11 +233,6 @@ public class InstancePlayer implements LanePlayer {
             if (includeSoloParty || party.isSoloParty()) return Optional.of(party);
             return Optional.empty();
         });
-    }
-
-    @Override
-    public int getQueuePriority() {
-        return queuePriority;
     }
 
     public PlayerScoreboard getScoreboard() {
@@ -325,6 +313,14 @@ public class InstancePlayer implements LanePlayer {
                 .add("queuePriority=" + queuePriority)
                 .add("registerData=" + registerData)
                 .toString();
+    }
+
+    public record RegisterData(QueueType queueType, QueueRequestParameter parameter, Long gameId) {
+
+        public Optional<Long> getGameId() {
+            return Optional.ofNullable(gameId);
+        }
+
     }
 
 }

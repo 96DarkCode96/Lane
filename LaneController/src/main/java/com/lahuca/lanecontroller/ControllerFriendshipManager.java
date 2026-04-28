@@ -110,9 +110,6 @@ public class ControllerFriendshipManager {
      * @return a {@link CompletableFuture} that completes once the invitation has been accepted.
      */
     public CompletableFuture<Void> acceptInvitation(FriendshipInvitation invitation) {
-        if (invitation.requester() == null || invitation.invited() == null) {
-            return CompletableFuture.completedFuture(null);
-        }
         return newId().thenCompose(id -> {
             // We got a new friendship ID
             // Write friendship data first

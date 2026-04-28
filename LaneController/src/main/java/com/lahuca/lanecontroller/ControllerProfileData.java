@@ -1,12 +1,10 @@
 package com.lahuca.lanecontroller;
 
+import com.lahuca.lane.connection.request.payloads.response.VoidResult;
 import com.lahuca.lane.data.profile.ProfileData;
 import com.lahuca.lane.data.profile.ProfileType;
 
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Objects;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
 public class ControllerProfileData extends ProfileData {
@@ -15,7 +13,7 @@ public class ControllerProfileData extends ProfileData {
         this(id, type, new HashSet<>(), new HashMap<>());
     }
 
-    ControllerProfileData(UUID id, ProfileType type, HashSet<UUID> superProfiles, HashMap<String, HashMap<UUID, Boolean>> subProfiles) {
+    ControllerProfileData(UUID id, ProfileType type, HashSet<UUID> superProfiles, HashMap<String, Map<UUID, Boolean>> subProfiles) {
         super(id, type, superProfiles, subProfiles);
     }
 

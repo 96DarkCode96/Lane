@@ -64,7 +64,7 @@ public class ControllerDefaultQueue {
         }
 
         // Actually try to fetch a instance/game
-        ArrayList<Set<QueueRequestParameter>> params = event.getQueueRequest().parameters().parameters();
+        List<Set<QueueRequestParameter>> params = event.getQueueRequest().parameters().parameters();
         if (params.isEmpty()) {
             // We do not have the params to know what to do.
             event.setNoneResult();

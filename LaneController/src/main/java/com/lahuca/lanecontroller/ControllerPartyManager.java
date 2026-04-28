@@ -1,6 +1,7 @@
 package com.lahuca.lanecontroller;
 
-import com.lahuca.lane.connection.packet.PartyPacket;
+import com.lahuca.lane.connection.packet.party.S2CPartyCreatePacket;
+import com.lahuca.lane.connection.packet.party.S2CPartyDisbandPacket;
 import com.lahuca.lane.data.manager.DataManager;
 import com.lahuca.lanecontroller.events.party.PartyCreateEvent;
 import com.lahuca.lanecontroller.events.party.PartyDisbandEvent;
@@ -44,7 +45,7 @@ public class ControllerPartyManager {
         parties.put(party.getId(), party);
         owner.setPartyId(party.getId());
         controller.handleControllerEvent(new PartyCreateEvent(party, owner));
-        Controller.getInstance().getConnection().sendPacket(party.getReplicatedSubscribers(), new PartyPacket.Event.Create(party.getId(), owner.getUuid(), party.convertRecord()));
+        Controller.getInstance().getConnection().sendPacket(party.getReplicatedSubscribers(), new S2CPartyCreatePacket(party.getId(), owner.getUuid(), party.convertRecord()));
         return Optional.of(party);
     }
 
@@ -67,7 +68,7 @@ public class ControllerPartyManager {
                 controller.getPlayerManager().getPlayer(uuid).ifPresent(player ->
                         player.setPartyId(null))); // TODO What if one of them fails?
         controller.handleControllerEvent(new PartyDisbandEvent(party));
-        Controller.getInstance().getConnection().sendPacket(party.getReplicatedSubscribers(), new PartyPacket.Event.Disband(party.getId()));
+        Controller.getInstance().getConnection().sendPacket(party.getReplicatedSubscribers(), new S2CPartyDisbandPacket(party.getId()));
         return true;
     }
 

@@ -21,10 +21,9 @@ import com.lahuca.lane.LanePlayerState;
 import com.lahuca.lane.LaneStateProperty;
 import com.lahuca.lane.MessagesResourceBundle;
 import com.lahuca.lane.connection.Connection;
+import com.lahuca.lane.connection.netty.server.LaneServer;
 import com.lahuca.lane.connection.packet.QueueCancelledPacket;
-import com.lahuca.lane.connection.request.ResponsePacket;
-import com.lahuca.lane.connection.request.ResponseErrorException;
-import com.lahuca.lane.connection.socket.server.ServerSocketConnection;
+import com.lahuca.lane.connection.request.payloads.response.VoidResult;
 import com.lahuca.lane.data.manager.DataManager;
 import com.lahuca.lane.data.manager.FileDataManager;
 import com.lahuca.lane.data.manager.MySQLDataManager;
@@ -64,6 +63,7 @@ import net.kyori.adventure.text.TranslatableComponent;
 import net.kyori.adventure.text.minimessage.translation.MiniMessageTranslationStore;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.json.JSONOptions;
+import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -175,7 +175,7 @@ public class VelocityController {
         // Connection
         Connection connection = null;
         if(configuration.getConnection().getType() == VelocityControllerConfiguration.Connection.Type.SOCKET) {
-            connection = new ServerSocketConnection(configuration.getConnection().getPort(), gson, configuration.getConnection().getSocket().isSsl());
+            connection = new LaneServer(configuration.getConnection().getPort(), configuration.getConnection().getSocket().isSsl());
         }
 
         // Data Manager
@@ -547,9 +547,9 @@ public class VelocityController {
 
     public static class Implementation extends Controller {
 
-        private final ProxyServer server;
+        private final @NotNull ProxyServer server;
 
-        public Implementation(ProxyServer server, Connection connection, DataManager dataManager) throws IOException {
+        public Implementation(@NotNull ProxyServer server, @NotNull Connection connection, @NotNull DataManager dataManager) throws IOException {
             super(gson, connection, dataManager);
             this.server = server;
         }

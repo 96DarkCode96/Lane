@@ -21,12 +21,15 @@ import com.github.benmanes.caffeine.cache.RemovalCause;
 import com.github.benmanes.caffeine.cache.RemovalListener;
 import com.lahuca.lane.ReconnectConnection;
 import com.lahuca.lane.connection.Packet;
-import com.lahuca.lane.connection.packet.*;
+import com.lahuca.lane.connection.packet.InstanceStatusUpdatePacket;
 import com.lahuca.lane.connection.request.ResponseError;
-import com.lahuca.lane.connection.request.ResponsePacket;
-import com.lahuca.lane.connection.request.ResponseErrorException;
+import com.lahuca.lane.connection.request.payloads.request.*;
+import com.lahuca.lane.connection.request.payloads.response.LongResult;
 import com.lahuca.lane.events.LaneEvent;
-import com.lahuca.lane.records.*;
+import com.lahuca.lane.records.GameRecord;
+import com.lahuca.lane.records.InstanceRecord;
+import com.lahuca.lane.records.QueueTypeRecord;
+import com.lahuca.lane.records.RecordConverter;
 import com.lahuca.laneinstance.events.InstanceShutdownGameEvent;
 import com.lahuca.laneinstance.events.InstanceStartupGameEvent;
 import com.lahuca.laneinstance.game.InstanceGame;
@@ -37,7 +40,7 @@ import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.function.Function;
+import java.util.function.LongFunction;
 
 /**
  * The root endpoint for most calls of methods for a LaneInstance.
@@ -45,23 +48,14 @@ import java.util.function.Function;
 public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
 
     private static LaneInstance instance;
-
-    public static LaneInstance getInstance() { // TODO Optional?
-        return instance;
-    }
-
     private final String id;
     private final String gameAddress;
     private final int gameAddressPort;
     private final ReconnectConnection connection;
-    private String type;
-
     private final InstanceDataManager dataManager;
     private final InstancePlayerManager playerManager;
     private final InstanceFriendshipManager friendshipManager;
-
     private final HashMap<Long, InstanceGame> games = new HashMap<>();
-
     private final Cache<Long, InstanceParty> partyReplicas = Caffeine.newBuilder()
             .weakValues()
             .removalListener((RemovalListener<Long, InstanceParty>) (key, value, cause) -> {
@@ -70,6 +64,7 @@ public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
                 }
             })
             .build();
+    private String type;
 
     public LaneInstance(String id, String gameAddress, int gameAddressPort, ReconnectConnection connection, String type, boolean onlineJoinable, boolean playersJoinable, boolean playingJoinable, int maxOnlineSlots, int maxPlayersSlots, int maxPlayingSlots, boolean onlineKickable, boolean playersKickable, boolean playingKickable, boolean isPrivate) throws IOException, InstanceInstantiationException {
         if (instance != null) throw new InstanceInstantiationException();
@@ -82,7 +77,7 @@ public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
         this.gameAddressPort = gameAddressPort;
         this.type = type;
 
-        Packet.registerPackets();
+        // TODO: Ensure all packets & payloads are registered
 
         this.connection = connection;
 
@@ -90,23 +85,11 @@ public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
         playerManager = new InstancePlayerManager(this, this::sendInstanceStatus, onlineJoinable, playersJoinable, playingJoinable, maxOnlineSlots, maxPlayersSlots, maxPlayingSlots, onlineKickable, playersKickable, playingKickable, isPrivate);
         friendshipManager = new InstanceFriendshipManager(this);
 
-        connection.setOnReconnect(() -> {
-            sendInstanceStatus();
-            Collection<InstanceGame> gamesCopy = new ArrayList<>(getInstanceGames());
-            gamesCopy.forEach(game -> {
-                // Try to update the game to the controller
-                connection.<Void>sendRequestPacket(requestId -> new GameStatusUpdatePacket(requestId, game.convertRecord()), null).getResult().whenComplete((data, ex) -> {
-                    if (ex != null) {
-                        // Oh, the update isn't sent, remove the game
-                        unregisterGame(game.getGameId());
-                        return;
-                    }
-                    // Update sent, we are done
-                }).join(); // TODO sync?
-            });
-        });
-        connection.initialise(new InstanceInputPacket(this, partyReplicas));
-        sendInstanceStatus();
+        this.connection.initialise(new InstanceInputPacket(this, partyReplicas));
+    }
+
+    public static LaneInstance getInstance() { // TODO Optional?
+        return instance;
     }
 
     public String getId() {
@@ -166,9 +149,9 @@ public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
         sendController(new InstanceStatusUpdatePacket(convertRecord()));
     }
 
-    private CompletableFuture<Long> requestId(RequestIdPacket.Type idType) {
-        if (idType == null) return ResponseError.ILLEGAL_ARGUMENT.failedFuture();
-        return connection.<Long>sendRequestPacket(id -> new RequestIdPacket(id, idType), null).getResult();
+    @NotNull
+    private CompletableFuture<Long> requestGameId() {
+        return connection.sendRequestPacket(GameId.INSTANCE, null).getResult();
     }
 
     /**
@@ -177,28 +160,28 @@ public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
      * @param gameConstructor the id to game parser. Preferably, a lambda with LaneGame::new is given, whose constructor consists of only the ID.
      * @return a {@link CompletableFuture} of the registering, it completes successfully with the game when it is successfully registered.
      */
-    public <T extends InstanceGame> CompletableFuture<T> registerGame(Function<Long, T> gameConstructor) {
-        if (gameConstructor == null) return ResponseError.ILLEGAL_ARGUMENT.failedFuture();
+    public <T extends InstanceGame> CompletableFuture<T> registerGame(@NotNull LongFunction<T> gameConstructor) {
         // First request new ID
-        return requestId(RequestIdPacket.Type.GAME).thenCompose(gameId -> {
+        return requestGameId().thenCompose(gameId -> {
             // We got a new ID, construct game
             T game = gameConstructor.apply(gameId);
-            if (game.getGameId() != gameId || games.containsKey(game.getGameId()) && !game.getInstanceId().equals(id)) {
+            if (game.getGameId() != gameId || games.containsKey(game.getGameId()) && !game.getInstanceId().equals(id))
                 throw ResponseError.INVALID_ID.exception();
-            }
+
             // Include the game and send the update packet
             games.put(game.getGameId(), game);
-            return connection.<Void>sendRequestPacket(id -> new GameStatusUpdatePacket(id, game.convertRecord()), null).getResult().handle((data, ex) -> {
-                if (ex != null) {
-                    // Oh, the update isn't sent, remove the game
-                    games.remove(game.getGameId());
-                    throw new CompletionException(ex);
-                }
-                // Update sent, we are done, start up, return the new game
-                game.onStartup();
-                handleInstanceEvent(new InstanceStartupGameEvent(game));
-                return game;
-            });
+            return connection.sendRequestPacket(new GameStatusUpdate(game.convertRecord()), null).getResult()
+                    .handle((data, ex) -> {
+                        if (ex != null) {
+                            // Oh, the update isn't sent, remove the game
+                            games.remove(game.getGameId());
+                            throw new CompletionException(ex);
+                        }
+                        // Update sent, we are done, start up, return the new game
+                        game.onStartup();
+                        handleInstanceEvent(new InstanceStartupGameEvent(game));
+                        return game;
+                    });
         });
     }
 
@@ -222,7 +205,7 @@ public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
         }
         handleInstanceEvent(new InstanceShutdownGameEvent(game));
         games.remove(gameId);
-        return connection.<Void>sendRequestPacket(id -> new GameShutdownPacket(id, gameId), null).getResult(); // TODO What if failed??
+        return connection.sendRequestPacket(new GameShutdown(gameId), null).getResult(); // TODO What if failed??
     }
 
 
@@ -255,7 +238,7 @@ public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
      * @return a {@link CompletableFuture} with a {@link Optional} whose value will be the {@link GameRecord} if present
      */
     public CompletableFuture<Optional<GameRecord>> getGameRecord(long gameId) {
-        return connection.<Optional<GameRecord>>sendRequestPacket(id -> new RequestInformationPacket.Game(id, gameId), null).getResult();
+        return connection.sendRequestPacket(new GetRequest.GetGame(gameId), null).getOptionalResult();
     }
 
     /**
@@ -263,8 +246,8 @@ public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
      *
      * @return a {@link CompletableFuture} with the game records
      */
-    public CompletableFuture<ArrayList<GameRecord>> getAllGameRecords() {
-        return connection.<ArrayList<GameRecord>>sendRequestPacket(RequestInformationPacket.Games::new, null).getResult();
+    public CompletableFuture<List<GameRecord>> getAllGameRecords() {
+        return connection.sendRequestPacket(GetRequest.GetGames.INSTANCE, null).getResult();
     }
 
     /**
@@ -274,9 +257,8 @@ public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
      * @param id the ID of the instance
      * @return a {@link CompletableFuture} with a {@link Optional} whose value is the {@link InstanceRecord} if present
      */
-    public CompletableFuture<Optional<InstanceRecord>> getInstanceRecord(String id) {
-        Objects.requireNonNull(id, "id cannot be null");
-        return connection.<InstanceRecord>sendRequestPacket(requestId -> new RequestInformationPacket.Instance(requestId, id), null).getResult().thenApply(Optional::ofNullable);
+    public CompletableFuture<Optional<InstanceRecord>> getInstanceRecord(@NotNull String id) {
+        return connection.sendRequestPacket(new GetRequest.GetInstance(id), null).getOptionalResult();
     }
 
     /**
@@ -284,17 +266,18 @@ public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
      *
      * @return a {@link CompletableFuture} with the instance records
      */
-    public CompletableFuture<ArrayList<InstanceRecord>> getAllInstanceRecords() {
-        return connection.<ArrayList<InstanceRecord>>sendRequestPacket(RequestInformationPacket.Instances::new, null).getResult();
+    public CompletableFuture<List<InstanceRecord>> getAllInstanceRecords() {
+        return connection.sendRequestPacket(GetRequest.GetInstances.INSTANCE, null).getResult();
     }
 
     @Override
     public InstanceRecord convertRecord() {
         InstancePlayerManager pm = getPlayerManager();
-        return new InstanceRecord(id, gameAddress, gameAddressPort, type, pm.getReserved(), pm.getOnline(), pm.getPlayers(), pm.getPlaying(),
-                pm.isOnlineJoinable(), pm.isPlayersJoinable(), pm.isPlayingJoinable(),
-                pm.getMaxOnlineSlots(), pm.getMaxPlayersSlots(), pm.getMaxPlayingSlots(),
-                pm.isOnlineKickable(), pm.isPlayersKickable(), pm.isPlayingKickable(), pm.isPrivate());
+        return new InstanceRecord(id, gameAddress, gameAddressPort, type, pm.getReserved(),
+                new QueueTypeRecord(pm.getOnline(), pm.isOnlineJoinable(), pm.getMaxOnlineSlots(), pm.isOnlineKickable()),
+                new QueueTypeRecord(pm.getPlayers(), pm.isPlayersJoinable(), pm.getMaxPlayersSlots(), pm.isPlayersKickable()),
+                new QueueTypeRecord(pm.getPlaying(), pm.isPlayingJoinable(), pm.getMaxPlayingSlots(), pm.isPlayingKickable()),
+                pm.isPrivate());
     }
 
     /**
@@ -306,9 +289,10 @@ public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
     public CompletableFuture<Optional<InstanceParty>> getParty(long partyId) {
         InstanceParty cached = partyReplicas.getIfPresent(partyId);
         if (cached != null) return CompletableFuture.completedFuture(Optional.of(cached));
-        return connection.<PartyRecord>sendRequestPacket(id -> new PartyPacket.Retrieve.Request(id, partyId), null).getResult()
+        return connection.sendRequestPacket(new PartyRequest.Get(partyId), null).getResult()
                 .thenApply(data -> {
-                    if (data == null) return Optional.empty();
+                    if (data == null)
+                        return Optional.empty();
                     InstanceParty party = new InstanceParty(data);
                     partyReplicas.put(party.getId(), party);
                     return Optional.of(party);
@@ -321,12 +305,13 @@ public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
      * @param uuid the player's UUID
      * @return a {@link CompletableFuture} that completes with an optional with the party
      */
-    public CompletableFuture<Optional<InstanceParty>> getPlayerParty(UUID uuid, boolean createIfNeeded) {
+    public CompletableFuture<Optional<InstanceParty>> getPlayerParty(@NotNull UUID uuid, boolean createIfNeeded) {
         Long partyId = getPlayerManager().getInstancePlayer(uuid).flatMap(InstancePlayer::getPartyId).orElse(null);
         if (partyId != null) return getParty(partyId);
-        return connection.<PartyRecord>sendRequestPacket(id -> new PartyPacket.Retrieve.RequestPlayerParty(id, uuid, createIfNeeded), null).getResult()
+        return connection.sendRequestPacket(new PartyRequest.GetPlayerParty(uuid, createIfNeeded), null).getResult()
                 .thenApply(data -> {
-                    if (data == null) return Optional.empty();
+                    if (data == null)
+                        return Optional.empty();
                     InstanceParty party = new InstanceParty(data);
                     partyReplicas.put(party.getId(), party);
                     return Optional.of(party);
@@ -344,9 +329,10 @@ public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
     public CompletableFuture<Optional<InstanceParty>> createParty(InstancePlayer owner) {
         if (owner == null) throw new IllegalArgumentException("owner cannot be null");
         if (owner.getPartyId().isPresent()) return CompletableFuture.completedFuture(Optional.empty());
-        return connection.<PartyRecord>sendRequestPacket(id -> new PartyPacket.Operations.Create(id, owner.getUuid()), null).getResult()
+        return connection.sendRequestPacket(new PartyRequest.Create(owner.getUuid()), null).getResult()
                 .thenApply(data -> {
-                    if (data == null) return Optional.empty();
+                    if (data == null)
+                        return Optional.empty();
                     InstanceParty party = new InstanceParty(data);
                     partyReplicas.put(party.getId(), party);
                     return Optional.of(party);
@@ -363,7 +349,7 @@ public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
     public CompletableFuture<Void> setNickname(@NotNull InstancePlayer player, @NotNull String nickname) {
         // Check if already set
         if (Objects.equals(player.getNickname().orElse(null), nickname)) return CompletableFuture.completedFuture(null);
-        return connection.<Void>sendRequestPacket(id -> new SetInformationPacket.PlayerSetNickname(id, player.getUuid(), nickname), null).getResult();
+        return connection.sendRequestPacket(new SetPlayerNickname(player.getUuid(), nickname), null).getResult();
     }
 
     /**
@@ -386,4 +372,19 @@ public abstract class LaneInstance implements RecordConverter<InstanceRecord> {
 
     public abstract void updatePlayerListName(UUID uuid);
 
+    public void onConnect() {
+        sendInstanceStatus();
+        Collection<InstanceGame> gamesCopy = new ArrayList<>(getInstanceGames());
+        gamesCopy.forEach(game -> {
+            // Try to update the game to the controller
+            connection.sendRequestPacket(new GameStatusUpdate(game.convertRecord()), null).getResult().whenComplete((data, ex) -> {
+                if (ex != null) {
+                    // Oh, the update isn't sent, remove the game
+                    unregisterGame(game.getGameId());
+                    return;
+                }
+                // Update sent, we are done
+            }).join(); // TODO sync?
+        });
+    }
 }

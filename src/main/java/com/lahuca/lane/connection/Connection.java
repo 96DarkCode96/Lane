@@ -15,17 +15,14 @@
  */
 package com.lahuca.lane.connection;
 
+import com.lahuca.lane.connection.netty.PacketListener;
+import com.lahuca.lane.connection.request.Payload;
 import com.lahuca.lane.connection.request.Request;
-import com.lahuca.lane.connection.request.RequestPacket;
-import com.lahuca.lane.connection.request.ResponsePacket;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.util.Collection;
-import java.util.HashSet;
-import java.util.Objects;
 import java.util.Set;
-import java.util.function.Consumer;
-import java.util.function.Function;
 
 /**
  * Contains the base class for connections.
@@ -35,10 +32,10 @@ public interface Connection {
     /**
      * Initialise the connection by providing a consumer that handles incoming packets.
      *
-     * @param input The packet handler.
+     * @param listener The packet listener.
      * @throws IOException The exception that may occur during setup of the connection.
      */
-    void initialise(Consumer<InputPacket> input) throws IOException;
+    void initialise(@NotNull PacketListener listener) throws IOException;
 
     /**
      * Closes the connection by sending a close packet and closing the connection.
@@ -51,7 +48,7 @@ public interface Connection {
      * @param packet      The packet to send.
      * @param destination The destination of the packet, null meaning the controller.
      */
-    void sendPacket(Packet packet, String destination);
+    void sendPacket(@NotNull Packet packet, @Nullable String destination);
 
     /**
      * Send a packet over the connection identified by the given destinations.
@@ -59,8 +56,7 @@ public interface Connection {
      * @param destinations The destinations of the packet, null value means the controller.
      * @param packet       The packet to send.
      */
-    default void sendPacket(Set<String> destinations, Packet packet) {
-        Objects.requireNonNull(destinations, "destinations cannot be null");
+    default void sendPacket(@NotNull Set<String> destinations, @NotNull Packet packet) {
         destinations.forEach(destination -> sendPacket(packet, destination));
     }
 
@@ -71,11 +67,12 @@ public interface Connection {
      * The future in the request retrieves the response, by default, it timeouts after 3 seconds.
      * Any generic results are cast by default.
      *
-     * @param packetConstruction the function that created a packet based upon the request ID.
-     * @param <T>                the type of the expected result.
+     * @param request request to send
+     * @param <D>     the type of the expected raw result.
+     * @param <T>     the type of the expected result.
      * @return the request with the future and request ID bundled within it.
      */
-    <T> Request<T> sendRequestPacket(Function<Long, RequestPacket> packetConstruction, String destination);
+    <D, T extends Payload.Response<D>> Request<D, T> sendRequestPacket(@NotNull Payload.Request<T> request, @Nullable String destination);
 
     /**
      * Sends a request packet to the given destination, and it handles the response.
@@ -84,53 +81,23 @@ public interface Connection {
      * The future in the request retrieves the response, by default, it timeouts after 3 seconds.
      * Any generic results are cast by default.
      *
-     * @param packetConstruction the function that created a packet based upon the request ID.
-     * @param timeoutSeconds     the number of seconds to wait for the response.
-     * @param <T>                the type of the expected result.
+     * @param request        request to send
+     * @param timeoutSeconds the number of seconds to wait for the response.
+     * @param <T>            the type of the expected result.
      * @return the request with the future and request ID bundled within it.
      */
-    <T> Request<T> sendRequestPacket(Function<Long, RequestPacket> packetConstruction, String destination, int timeoutSeconds);
-
-    /**
-     * Sends a request packet to the given destination, and it handles the response.
-     * A request ID is generated that is being used to construct the request packet.
-     * The request is saved and forwarded to its destination.
-     * The future in the request retrieves the response, by default, it timeouts after 3 seconds.
-     * Any generic results are cast by default.
-     *
-     * @param packetConstruction the function that created a packet based upon the request ID.
-     * @param resultParser       the generic-to-specific result parser.
-     * @param <T>                the type of the expected result.
-     * @return the request with the future and request ID bundled within it.
-     */
-    <T> Request<T> sendRequestPacket(Function<Long, RequestPacket> packetConstruction, String destination, Function<Object, T> resultParser);
-
-    /**
-     * Sends a request packet to the given destination, and it handles the response.
-     * A request ID is generated that is being used to construct the request packet.
-     * The request is saved and forwarded to its destination.
-     * The future in the request retrieves the response, by default, it timeouts after 3 seconds.
-     * Any generic results are cast by default.
-     *
-     * @param packetConstruction the function that created a packet based upon the request ID.
-     * @param resultParser       the generic-to-specific result parser.
-     * @param timeoutSeconds     the number of seconds to wait for the response.
-     * @param <T>                the type of the expected result.
-     * @return the request with the future and request ID bundled within it.
-     */
-    <T> Request<T> sendRequestPacket(Function<Long, RequestPacket> packetConstruction, String destination, Function<Object, T> resultParser, int timeoutSeconds);
+    <D, T extends Payload.Response<D>> Request<D, T> sendRequestPacket(@NotNull Payload.Request<T> request, @Nullable String destination, int timeoutSeconds);
 
     /**
      * Sends the retrieved response into the requests' future.
      *
      * @param requestId The ID of the request.
      * @param response  The retrieved response.
-     * @param <T>       the response packet type
      * @return True whether a request with this ID exists.
      * Or {@code true} if this invocation caused the CompletableFuture
      * to transition to a completed state, else {@code false}.
      */
-    <T extends ResponsePacket<Object>> boolean retrieveResponse(long requestId, T response);
+    boolean retrieveResponse(long requestId, @NotNull Payload.Response<?> response);
 
     /**
      * Returns whether this connection is connected.

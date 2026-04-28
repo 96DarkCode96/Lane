@@ -1,5 +1,10 @@
 package com.lahuca.lane.data;
 
+import com.lahuca.lane.connection.codec.Codec;
+import com.lahuca.lane.connection.codec.Codecs;
+import io.netty.buffer.ByteBuf;
+import org.jetbrains.annotations.NotNull;
+
 import java.util.UUID;
 
 /**
@@ -9,13 +14,19 @@ import java.util.UUID;
  */
 public record RelationalId(String type, String id) {
 
+    public static final @NotNull Codec<ByteBuf, RelationalId> CODEC = Codec.composite(
+            Codecs.NULL_STRING, RelationalId::type,
+            Codecs.NULL_STRING, RelationalId::id,
+            RelationalId::new
+    );
+
     /**
      * Constructs a RelationalId where the type is of players.
      * The players relational table is to be used to store information about a single player.
      * @param uuid the player UUID
      * @return the RelationalId
      */
-    public static RelationalId Players(UUID uuid) {
+    public static RelationalId Players(@NotNull UUID uuid) {
         return new RelationalId("players", uuid.toString());
     }
 
@@ -46,7 +57,7 @@ public record RelationalId(String type, String id) {
      * @param uuid the profile UUID
      * @return the RelationalId
      */
-    public static RelationalId Profiles(UUID uuid) {
+    public static RelationalId Profiles(@NotNull UUID uuid) {
         return new RelationalId("profiles", uuid.toString());
     }
 

@@ -16,28 +16,34 @@
 package com.lahuca.lane.connection.packet;
 
 import com.lahuca.lane.connection.Packet;
-import com.lahuca.lane.connection.request.RequestPacket;
+import com.lahuca.lane.connection.PacketType;
+import com.lahuca.lane.connection.PacketTypes;
+import com.lahuca.lane.connection.codec.Codec;
+import com.lahuca.lane.connection.codec.Codecs;
 import com.lahuca.lane.queue.QueueRequest;
+import io.netty.buffer.ByteBuf;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.UUID;
 
 /**
  * Tells the instance that the queue of a player is cancelled.
- * @param player the player
- * @param queue the total queue request
+ *
+ * @param player       the player
+ * @param queue        the total queue request
  * @param disconnected whether the player has disconnected the network or if nothing has happened
  */
-public record QueueCancelledPacket(UUID player, QueueRequest queue, boolean disconnected) implements Packet {
+public record QueueCancelledPacket(@NotNull UUID player, @NotNull QueueRequest queue, boolean disconnected) implements Packet {
 
-    public static final String packetId = "queueCancelled";
-
-    static {
-        Packet.registerPacket(packetId, QueueCancelledPacket.class);
-    }
+    public static final @NotNull Codec<ByteBuf, QueueCancelledPacket> PACKET_CODEC = Codec.composite(
+            Codecs.UUID, QueueCancelledPacket::player,
+            QueueRequest.CODEC, QueueCancelledPacket::queue,
+            Codecs.BOOL, QueueCancelledPacket::disconnected,
+            QueueCancelledPacket::new
+    );
 
     @Override
-    public String getPacketId() {
-        return packetId;
+    public @NotNull PacketType<? extends Packet> type() {
+        return PacketTypes.QUEUE_CANCELLED;
     }
-
 }

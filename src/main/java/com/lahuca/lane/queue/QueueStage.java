@@ -15,7 +15,12 @@
  */
 package com.lahuca.lane.queue;
 
+import com.lahuca.lane.connection.codec.Codec;
+import com.lahuca.lane.connection.codec.Codecs;
+import io.netty.buffer.ByteBuf;
 import net.kyori.adventure.text.Component;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
 
@@ -23,18 +28,31 @@ import java.util.Optional;
  * Contains the data for a stage that has been done.
  * The result represents what has happened for the stage to fail/succeed.
  * The other parameters represent what has tried to join.
- * @param result The result.
+ *
+ * @param result        The result.
  * @param resultMessage an additional message that caused the result
- * @param queueType the queue type that was failed/succeeded
- * @param instanceId The ID of an instance to join, also the ID of the instance of the game.
- * @param gameId The ID of a game to join.
+ * @param queueType     the queue type that was failed/succeeded
+ * @param instanceId    The ID of an instance to join, also the ID of the instance of the game.
+ * @param gameId        The ID of a game to join.
  */
-public record QueueStage(QueueStageResult result, Component resultMessage, QueueType queueType, String instanceId, Long gameId) {
+public record QueueStage(@NotNull QueueStageResult result, @Nullable Component resultMessage,
+                         @NotNull QueueType queueType,
+                         @Nullable String instanceId, @Nullable Long gameId) {
 
-    public QueueStage(QueueStageResult result, QueueType queueType, String instanceId, Long gameId) {
+    public static final @NotNull Codec<ByteBuf, QueueStage> CODEC = Codec.composite(
+            Codecs.enumeration(QueueStageResult.class), QueueStage::result,
+            Codecs.nullable(Codecs.COMPONENT), QueueStage::resultMessage,
+            Codecs.enumeration(QueueType.class), QueueStage::queueType,
+            Codecs.NULL_STRING, QueueStage::instanceId,
+            Codecs.NULL_LONG, QueueStage::gameId,
+            QueueStage::new
+    );
+
+    public QueueStage(@NotNull QueueStageResult result, @NotNull QueueType queueType, @Nullable String instanceId, @Nullable Long gameId) {
         this(result, null, queueType, instanceId, gameId);
     }
 
+    @NotNull
     public Optional<Component> getResultMessage() {
         return Optional.ofNullable(resultMessage);
     }

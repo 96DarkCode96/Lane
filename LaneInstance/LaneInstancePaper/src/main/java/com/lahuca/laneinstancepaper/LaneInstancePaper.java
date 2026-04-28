@@ -15,9 +15,8 @@
  */
 package com.lahuca.laneinstancepaper;
 
-import com.google.gson.Gson;
 import com.lahuca.lane.ReconnectConnection;
-import com.lahuca.lane.connection.socket.client.ClientSocketConnection;
+import com.lahuca.lane.connection.netty.client.LaneClient;
 import com.lahuca.lane.data.ordered.OrderedData;
 import com.lahuca.lane.data.ordered.OrderedDataComponents;
 import com.lahuca.lane.events.LaneEvent;
@@ -31,8 +30,6 @@ import com.lahuca.laneinstancepaper.events.party.*;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
-import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
-import net.kyori.adventure.text.serializer.json.JSONOptions;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -46,8 +43,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.Team;
 import org.jetbrains.annotations.NotNull;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.*;
@@ -60,16 +55,24 @@ import java.util.concurrent.CompletableFuture;
  */
 public class LaneInstancePaper extends JavaPlugin implements Listener {
 
-    //    public static final boolean socketConnection = true;
-//    public static final String id = "survival";
-//    public static final String ip = "mc.slux.cz";
-//    public static final int port = 776;
-    public static final Gson gson = GsonComponentSerializer.builder().editOptions(b -> b.value(JSONOptions.EMIT_HOVER_SHOW_ENTITY_ID_AS_INT_ARRAY, false)).build().serializer();
-    private static final Logger log = LoggerFactory.getLogger(LaneInstancePaper.class);
-//    public static final boolean joinable = true;
-//    public static final boolean nonPlayable = false;
-
     private LaneInstancePaper instance;
+
+    public static Optional<LaneInstance> impl() {
+        return implementation();
+    }
+
+    public static Optional<LaneInstance> implementation() {
+        return Optional.ofNullable(LaneInstance.getInstance());
+    }
+
+    public static Optional<LaneInstance> get() {
+        return implementation();
+    }
+
+    @Override
+    public void onDisable() {
+        implementation().ifPresent(LaneInstance::shutdown);
+    }
 
     @Override
     public void onEnable() {
@@ -79,33 +82,36 @@ public class LaneInstancePaper extends JavaPlugin implements Listener {
 
         FileConfiguration configuration = getConfig();
 
-
         String id = configuration.getString("id");
-        Runnable onClose = () -> {
-            getServer().getOnlinePlayers().forEach(player -> {
-                if(getServer().isPrimaryThread()) {
-                    player.kick(Component.text("Connection closed between Instance and Controller"));
-                } else if(isEnabled()) {
-                    getServer().getScheduler().runTask(this, () -> player.kick(Component.text("Connection closed between Instance and Controller")));
-                }
-            });
-        };
         int gameAddressPort = configuration.getInt("gameAddressPort", -1);
-        if(gameAddressPort < 0) gameAddressPort = getServer().getPort();
+        if (gameAddressPort < 0) gameAddressPort = getServer().getPort();
         String gameAddress = configuration.getString("gameAddress");
-        Runnable onFinalClose = () -> {
-            onClose.run();
-            implementation().ifPresent((instance) -> {
-                Collection<InstanceGame> games = new ArrayList<>(instance.getInstanceGames());
-                games.forEach(game -> instance.unregisterGame(game.getGameId()));
-            });
-            // More work
-        };
         // TODO Maybe onReconnect?
         ReconnectConnection connection = null;
-        if(configuration.getString("connection.type", "SOCKET").equalsIgnoreCase("SOCKET")) {
-            connection = new ClientSocketConnection(id, configuration.getString("connection.ip"),
-                    configuration.getInt("connection.port"), gson, configuration.getBoolean("connection.socket.ssl"), onClose, onFinalClose);
+        if (configuration.getString("connection.type", "SOCKET").equalsIgnoreCase("SOCKET")) {
+            connection = new LaneClient(
+                    Objects.requireNonNull(id),
+                    Objects.requireNonNull(configuration.getString("connection.ip")),
+                    configuration.getInt("connection.port"),
+                    configuration.getBoolean("connection.socket.ssl")) {
+                @Override
+                public void onClose(boolean finalClose) {
+                    getServer().getOnlinePlayers().forEach(player -> {
+                        if (getServer().isPrimaryThread()) {
+                            player.kick(Component.text("Connection closed between Instance and Controller"));
+                        } else if (isEnabled()) {
+                            getServer().getScheduler().runTask(LaneInstancePaper.this, () -> player.kick(Component.text("Connection closed between Instance and Controller")));
+                        }
+                    });
+                    if (finalClose) {
+                        implementation().ifPresent(is -> {
+                            Collection<InstanceGame> games = new ArrayList<>(is.getInstanceGames());
+                            games.forEach(game -> is.unregisterGame(game.getGameId()));
+                        });
+                        // More work
+                    }
+                }
+            };
         }
 
         String type = configuration.getString("type");
@@ -121,32 +127,14 @@ public class LaneInstancePaper extends JavaPlugin implements Listener {
         boolean isPrivate = configuration.getBoolean("isPrivate");
         try {
             new Implementation(id, gameAddress, gameAddressPort, connection, type, onlineJoinable, playersJoinable, playingJoinable, maxOnlineSlots, maxPlayersSlots, maxPlayingSlots, onlineKickable, playersKickable, playingKickable, isPrivate);
-        } catch(IOException e) {
+        } catch (IOException e) {
             e.printStackTrace(); // TODO Send message with exception
             getServer().getPluginManager().disablePlugin(this);
-        } catch(InstanceInstantiationException e) {
+        } catch (InstanceInstantiationException e) {
             LaneInstance.getInstance().getPlayerManager().updateJoinableSlots(onlineJoinable, playersJoinable,
                     playingJoinable, maxOnlineSlots, maxPlayersSlots, maxPlayingSlots,
                     onlineKickable, playersKickable, playingKickable, isPrivate);
         }
-    }
-
-
-    @Override
-    public void onDisable() {
-        implementation().ifPresent(LaneInstance::shutdown);
-    }
-
-    public static Optional<LaneInstance> impl() {
-        return implementation();
-    }
-
-    public static Optional<LaneInstance> implementation() {
-        return Optional.ofNullable(LaneInstance.getInstance());
-    }
-
-    public static Optional<LaneInstance> get() {
-        return implementation();
     }
 
     @EventHandler
@@ -179,10 +167,10 @@ public class LaneInstancePaper extends JavaPlugin implements Listener {
         @Override
         public void disconnectPlayer(UUID player, Component message) {
             Player p = getServer().getPlayer(player);
-            if(p != null && p.isOnline()) {
-                if(getServer().isPrimaryThread()) {
+            if (p != null && p.isOnline()) {
+                if (getServer().isPrimaryThread()) {
                     p.kick(message);
-                } else if(isEnabled()) {
+                } else if (isEnabled()) {
                     getServer().getScheduler().runTask(LaneInstancePaper.this, () -> p.kick(message));
                 }
             }
@@ -191,7 +179,7 @@ public class LaneInstancePaper extends JavaPlugin implements Listener {
         @Override
         public <E extends LaneEvent> CompletableFuture<E> handleInstanceEvent(E event) {
             // Construct the paper event
-            PaperInstanceEvent<?> paperEvent = switch(event) {
+            PaperInstanceEvent<?> paperEvent = switch (event) {
                 case InstanceJoinEvent obj -> new PaperInstanceJoinEvent(obj);
                 case InstanceJoinGameEvent obj -> new PaperInstanceJoinGameEvent(obj);
                 case InstanceQuitEvent obj -> new PaperInstanceQuitEvent(obj);
@@ -228,7 +216,7 @@ public class LaneInstancePaper extends JavaPlugin implements Listener {
         @Override
         public void updatePlayerListName(UUID uuid) {
             Player player = getServer().getPlayer(uuid);
-            if(player == null) return;
+            if (player == null) return;
             getPlayerManager().getInstancePlayer(uuid).ifPresent(instancePlayer -> {
                 OrderedDataComponents dataComponents = instancePlayer.getPlayerListNameData();
 
@@ -236,9 +224,9 @@ public class LaneInstancePaper extends JavaPlugin implements Listener {
                 player.playerListName(component);
 
                 List<OrderedData<Integer>> sortedPriorities = instancePlayer.getSortPriorityData().sort();
-                if(!sortedPriorities.isEmpty()) player.setPlayerListOrder(sortedPriorities.getFirst().getData());
+                if (!sortedPriorities.isEmpty()) player.setPlayerListOrder(sortedPriorities.getFirst().getData());
 
-                for(Player online : Bukkit.getOnlinePlayers()) {
+                for (Player online : Bukkit.getOnlinePlayers()) {
                     updateScoreboardTeam(player, online);
                     updateScoreboardTeam(online, player);
                 }
@@ -252,7 +240,7 @@ public class LaneInstancePaper extends JavaPlugin implements Listener {
                 String teamName = "playerListName_" + player.getName();
 
                 Team scoreboardTeam = scoreboard.getTeam(teamName);
-                if(scoreboardTeam != null) scoreboardTeam.unregister();
+                if (scoreboardTeam != null) scoreboardTeam.unregister();
                 scoreboardTeam = scoreboard.registerNewTeam(teamName);
 
                 Component suffix = dataComponents.getGroupComponent(data -> data.getPriority() < 0);
@@ -260,21 +248,21 @@ public class LaneInstancePaper extends JavaPlugin implements Listener {
                 scoreboardTeam.suffix(suffix.equals(Component.empty()) ? suffix : Component.empty().appendSpace().append(suffix));
 
                 TextColor nameColor = findFirstColor(dataComponents.getGroupComponent(data -> data.getPriority() == 0));
-                if(nameColor != null) scoreboardTeam.color(NamedTextColor.nearestTo(nameColor));
+                if (nameColor != null) scoreboardTeam.color(NamedTextColor.nearestTo(nameColor));
 
                 scoreboardTeam.addPlayer(player);
             });
         }
 
         private TextColor findFirstColor(Component component) {//TODO probably move somewhere else? as Utils?
-            if(component == null) return null;
+            if (component == null) return null;
 
             TextColor color = component.style().color();
-            if(color != null) return color;
+            if (color != null) return color;
 
-            for(Component child : component.children()) {
+            for (Component child : component.children()) {
                 TextColor childColor = findFirstColor(child);
-                if(childColor != null) return childColor;
+                if (childColor != null) return childColor;
             }
             return null;
         }

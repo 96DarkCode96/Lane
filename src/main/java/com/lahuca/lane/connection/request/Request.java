@@ -15,8 +15,13 @@
  */
 package com.lahuca.lane.connection.request;
 
+import com.lahuca.lane.connection.packet.request.ResponsePacket;
+import com.lahuca.lane.connection.request.payloads.response.Error;
+import org.jetbrains.annotations.NotNull;
+import org.jspecify.annotations.NonNull;
+
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Function;
 
 /**
  * A request is defined by a packet that is expected for which a response is needed.
@@ -27,16 +32,16 @@ import java.util.function.Function;
  * This {@link CompletableFuture} is canceled when no response is received within a set timeframe: the timeout.
  * As results are frequent of the generic unknown type ?, the result parser is to be used to properly parse the result before sending the future.
  *
- * @param <T> The result type.
+ * @param <R> The Payload.Response type.
+ * @param <D> The raw data of response.
  */
-public class Request<T> {
+public class Request<D, R extends Payload.Response<D>> {
 
     private static final int DEFAULT_TIMEOUT_SECONDS = 3;
 
     private final long requestId;
     private final long scheduledAt;
-    private final Function<Object, T> resultParser;
-    private CompletableFuture<T> futureResult;
+    private final @NotNull CompletableFuture<R> futureResult;
     private int timeoutSeconds;
 
     /**
@@ -46,7 +51,7 @@ public class Request<T> {
      *
      * @param result the result of the request.
      */
-    public Request(T result) {
+    public Request(R result) {
         this(-1, System.currentTimeMillis(), CompletableFuture.completedFuture(result));
     }
 
@@ -54,50 +59,28 @@ public class Request<T> {
      * This constructor creates an already unsuccessfully completed request.
      * This will set the requestId to minus one.
      * The CompletableFuture is immediately failed.
+     *
      * @param result the result of the request
      */
     public Request(ResponseErrorException result) {
         this(-1, System.currentTimeMillis(), CompletableFuture.failedFuture(result));
     }
 
-    public Request(long requestId, CompletableFuture<T> futureResult) {
+    public Request(long requestId, @NotNull CompletableFuture<R> futureResult) {
         this(requestId, requestId, futureResult);
     }
 
-    public Request(long requestId, long scheduledAt, CompletableFuture<T> futureResult) {
+    public Request(long requestId, long scheduledAt, @NotNull CompletableFuture<R> futureResult) {
         this(requestId, scheduledAt, futureResult, DEFAULT_TIMEOUT_SECONDS);
     }
 
-    public Request(long requestId, CompletableFuture<T> futureResult, int timeoutSeconds) {
+    public Request(long requestId, @NotNull CompletableFuture<R> futureResult, int timeoutSeconds) {
         this(requestId, requestId, futureResult, timeoutSeconds);
     }
 
-    @SuppressWarnings("unchecked")
-    public Request(long requestId, long scheduledAt, CompletableFuture<T> futureResult, int timeoutSeconds) {
+    public Request(long requestId, long scheduledAt, @NonNull CompletableFuture<R> futureResult, int timeoutSeconds) {
         this.requestId = requestId;
         this.scheduledAt = scheduledAt;
-        this.resultParser = (result) -> (T) result;
-        this.futureResult = futureResult;
-        if (timeoutSeconds <= 0) timeoutSeconds = 1;
-        this.timeoutSeconds = timeoutSeconds;
-    }
-
-    public Request(long requestId, Function<Object, T> resultParser, CompletableFuture<T> futureResult) {
-        this(requestId, requestId, resultParser, futureResult);
-    }
-
-    public Request(long requestId, long scheduledAt, Function<Object, T> resultParser, CompletableFuture<T> futureResult) {
-        this(requestId, scheduledAt, resultParser, futureResult, DEFAULT_TIMEOUT_SECONDS);
-    }
-
-    public Request(long requestId, Function<Object, T> resultParser, CompletableFuture<T> futureResult, int timeoutSeconds) {
-        this(requestId, requestId, resultParser, futureResult, timeoutSeconds);
-    }
-
-    public Request(long requestId, long scheduledAt, Function<Object, T> resultParser, CompletableFuture<T> futureResult, int timeoutSeconds) {
-        this.requestId = requestId;
-        this.scheduledAt = scheduledAt;
-        this.resultParser = resultParser;
         this.futureResult = futureResult;
         if (timeoutSeconds <= 0) timeoutSeconds = 1;
         this.timeoutSeconds = timeoutSeconds;
@@ -122,33 +105,6 @@ public class Request<T> {
     }
 
     /**
-     * Returns the result parser, that is to be used to properly parse the result before sending the future.
-     *
-     * @return The result parser.
-     */
-    protected Function<Object, T> getResultParser() {
-        return resultParser;
-    }
-
-    /**
-     * The future containing the result.
-     *
-     * @return The future.
-     */
-    public CompletableFuture<T> getFutureResult() {
-        return futureResult;
-    }
-
-    /**
-     * The future containing the result.
-     *
-     * @return The future.
-     */
-    public CompletableFuture<T> getResult() {
-        return getFutureResult();
-    }
-
-    /**
      * Parses the result type using the parsing function then completes the future.
      * When the result parsing has caused an exception while casting, the future is completed exceptionally.
      *
@@ -156,39 +112,16 @@ public class Request<T> {
      * @return {@code true} if this invocation caused the CompletableFuture
      * to transition to a completed state, else {@code false}
      */
-    public <U> boolean parsedComplete(ResponsePacket<U> response) {
-        if(response.getError() == null) {
-            try {
-                T parsedResult = resultParser.apply(response.getData());
-                return futureResult.complete(parsedResult);
-            } catch (Exception e) {
-                return futureResult.completeExceptionally(e);
-            }
+    @SuppressWarnings("unchecked")
+    public boolean parsedComplete(@NotNull Payload.Response<?> response) {
+        if (response instanceof Error error)
+            return futureResult.completeExceptionally(error.exception());
+
+        try {
+            return futureResult.complete((R) response);
+        } catch (Exception e) {
+            return futureResult.completeExceptionally(e);
         }
-        return futureResult.completeExceptionally(new ResponseErrorException(response.getError()));
-    }
-
-    /**
-     * The generic future containing the result.
-     *
-     * @return A future that casts the result into the parser then into the future.
-     */
-    public CompletableFuture<Object> getGenericFutureResult() {
-        CompletableFuture<Object> generic = new CompletableFuture<>();
-        generic.thenApply(resultParser).thenAccept(futureResult::complete).exceptionally(ex -> {
-            futureResult.completeExceptionally(ex);
-            return null;
-        });
-        return generic;
-    }
-
-    /**
-     * The generic future containing the result.
-     *
-     * @return A future that casts the result into the parser then into the future.
-     */
-    public CompletableFuture<Object> getGenericResult() {
-        return getGenericFutureResult();
     }
 
     /**
@@ -219,6 +152,31 @@ public class Request<T> {
     public boolean isTimedOut() {
         long timeOutTime = getScheduledAt() + getTimeoutSeconds() * 1000L;
         return System.currentTimeMillis() >= timeOutTime;
+    }
+
+    /**
+     * The future containing the data of result.
+     *
+     * @return The future.
+     */
+    @NotNull
+    public CompletableFuture<D> getResult() {
+        return futureResult.thenApply(Payload.Response::data);
+    }
+
+    @NotNull
+    public CompletableFuture<Optional<D>> getOptionalResult() {
+        return getResult().thenApply(Optional::ofNullable);
+    }
+
+    /**
+     * The future containing the result.
+     *
+     * @return The future.
+     */
+    @NotNull
+    public CompletableFuture<R> getRawResult() {
+        return futureResult;
     }
 
 }

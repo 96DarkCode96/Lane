@@ -1,11 +1,16 @@
 package com.lahuca.laneinstance;
 
 import com.lahuca.lane.LaneParty;
-import com.lahuca.lane.connection.packet.PartyPacket;
+import com.lahuca.lane.connection.packet.party.PartySubscribePacket;
+import com.lahuca.lane.connection.packet.party.PartyUnsubscribePacket;
+import com.lahuca.lane.connection.request.payloads.request.PartyRequest;
 import com.lahuca.lane.data.replicated.ReplicaObject;
 import com.lahuca.lane.records.PartyRecord;
+import org.jetbrains.annotations.NotNull;
 
-import java.util.*;
+import java.util.Collections;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -20,7 +25,7 @@ public class InstanceParty implements LaneParty, ReplicaObject<Long, PartyRecord
 
     private long partyId;
     private UUID owner;
-    private HashSet<UUID> players;
+    private Set<UUID> players;
     private boolean invitationsOnly;
     private long creationTimestamp;
     private Set<UUID> unmodifiableInvitations;
@@ -44,13 +49,13 @@ public class InstanceParty implements LaneParty, ReplicaObject<Long, PartyRecord
 
     @Override
     public void subscribeReplicated() {
-        LaneInstance.getInstance().getConnection().sendPacket(new PartyPacket.Retrieve.Subscribe(partyId), null);
+        LaneInstance.getInstance().getConnection().sendPacket(new PartySubscribePacket(partyId), null);
         subscribed = true;
     }
 
     @Override
     public void unsubscribeReplicated() {
-        LaneInstance.getInstance().getConnection().sendPacket(new PartyPacket.Retrieve.Unsubscribe(partyId), null);
+        LaneInstance.getInstance().getConnection().sendPacket(new PartyUnsubscribePacket(partyId), null);
         subscribed = false;
     }
 
@@ -80,16 +85,6 @@ public class InstanceParty implements LaneParty, ReplicaObject<Long, PartyRecord
     }
 
     @Override
-    public long getId() {
-        return partyId;
-    }
-
-    @Override
-    public Set<UUID> getPlayers() {
-        return Collections.unmodifiableSet(players);
-    }
-
-    @Override
     public boolean isInvitationsOnly() {
         return invitationsOnly;
     }
@@ -104,6 +99,16 @@ public class InstanceParty implements LaneParty, ReplicaObject<Long, PartyRecord
         return unmodifiableInvitations;
     }
 
+    @Override
+    public long getId() {
+        return partyId;
+    }
+
+    @Override
+    public Set<UUID> getPlayers() {
+        return Collections.unmodifiableSet(players);
+    }
+
     /**
      * Sets whether this party only allows new players by using invitations.
      * When the request is successful, the value in this object is changed.
@@ -112,7 +117,7 @@ public class InstanceParty implements LaneParty, ReplicaObject<Long, PartyRecord
      * @return a {@link CompletableFuture} that is completed when it is successfully updated
      */
     public CompletableFuture<Void> setInvitationsOnly(boolean invitationsOnly) {
-        return LaneInstance.getInstance().getConnection().<Void>sendRequestPacket(id -> new PartyPacket.Operations.SetInvitationsOnly(id, partyId, invitationsOnly), null).getResult();
+        return LaneInstance.getInstance().getConnection().sendRequestPacket(new PartyRequest.SetInvitationsOnly(partyId, invitationsOnly), null).getResult();
     }
 
     /**
@@ -121,9 +126,8 @@ public class InstanceParty implements LaneParty, ReplicaObject<Long, PartyRecord
      * @param player the uuid of the player to invite
      * @return a {@link CompletableFuture} that is completed with the result: {@code true} if the player was invited, otherwise {@code false}
      */
-    public CompletableFuture<Boolean> addInvitation(UUID player) {
-        Objects.requireNonNull(player, "player is null");
-        return LaneInstance.getInstance().getConnection().<Boolean>sendRequestPacket(id -> new PartyPacket.Operations.AddInvitation(id, partyId, player), null).getResult();
+    public CompletableFuture<Boolean> addInvitation(@NotNull UUID player) {
+        return LaneInstance.getInstance().getConnection().sendRequestPacket(new PartyRequest.AddInvitation(partyId, player), null).getResult();
     }
 
     /**
@@ -135,9 +139,8 @@ public class InstanceParty implements LaneParty, ReplicaObject<Long, PartyRecord
      * @param player the uuid of the player
      * @return a {@link CompletableFuture} that is completed with the result: {@code true} if the player is now in the party, otherwise {@code false}
      */
-    public CompletableFuture<Boolean> acceptInvitation(UUID player) {
-        Objects.requireNonNull(player, "player is null");
-        return LaneInstance.getInstance().getConnection().<Boolean>sendRequestPacket(id -> new PartyPacket.Operations.AcceptInvitation(id, partyId, player), null).getResult();
+    public CompletableFuture<Boolean> acceptInvitation(@NotNull UUID player) {
+        return LaneInstance.getInstance().getConnection().sendRequestPacket(new PartyRequest.AcceptInvitation(partyId, player), null).getResult();
     }
 
     /**
@@ -147,9 +150,8 @@ public class InstanceParty implements LaneParty, ReplicaObject<Long, PartyRecord
      * @param player the uuid of the player
      * @return a {@link CompletableFuture} that is completed with the result: {@code true} if the invitation has been removed, otherwise {@code false}
      */
-    public CompletableFuture<Boolean> denyInvitation(UUID player) {
-        Objects.requireNonNull(player, "player is null");
-        return LaneInstance.getInstance().getConnection().<Boolean>sendRequestPacket(id -> new PartyPacket.Operations.DenyInvitation(id, partyId, player), null).getResult();
+    public CompletableFuture<Boolean> denyInvitation(@NotNull UUID player) {
+        return LaneInstance.getInstance().getConnection().sendRequestPacket(new PartyRequest.DenyInvitation(partyId, player), null).getResult();
     }
 
     /**
@@ -161,9 +163,8 @@ public class InstanceParty implements LaneParty, ReplicaObject<Long, PartyRecord
      * @param player the uuid of the player
      * @return a {@link CompletableFuture} that is completed with the result: {@code true} if the player is now in the party, otherwise {@code false}
      */
-    public CompletableFuture<Boolean> joinPlayer(UUID player) {
-        Objects.requireNonNull(player, "player is null");
-        return LaneInstance.getInstance().getConnection().<Boolean>sendRequestPacket(id -> new PartyPacket.Operations.JoinPlayer(id, partyId, player), null).getResult();
+    public CompletableFuture<Boolean> joinPlayer(@NotNull UUID player) {
+        return LaneInstance.getInstance().getConnection().sendRequestPacket(new PartyRequest.JoinPlayer(partyId, player), null).getResult();
     }
 
     /**
@@ -173,10 +174,8 @@ public class InstanceParty implements LaneParty, ReplicaObject<Long, PartyRecord
      * @param player the uuid of the player
      * @return a {@link CompletableFuture} that is completed with the result: {@code true} if the player has been removed from the party, otherwise {@code false}
      */
-    public CompletableFuture<Boolean> removePlayer(UUID player) {
-        Objects.requireNonNull(player, "player is null");
-        if (player == null) throw new IllegalArgumentException("player is null");
-        return LaneInstance.getInstance().getConnection().<Boolean>sendRequestPacket(id -> new PartyPacket.Operations.RemovePlayer(id, partyId, player), null).getResult();
+    public CompletableFuture<Boolean> removePlayer(@NotNull UUID player) {
+        return LaneInstance.getInstance().getConnection().sendRequestPacket(new PartyRequest.RemovePlayer(partyId, player), null).getResult();
     }
 
     /**
@@ -186,7 +185,7 @@ public class InstanceParty implements LaneParty, ReplicaObject<Long, PartyRecord
      * @return a {@link CompletableFuture} that is completed with the result: {@code true} when the party has been removed, otherwise {@code false}
      */
     public CompletableFuture<Boolean> disband() {
-        return LaneInstance.getInstance().getConnection().<Boolean>sendRequestPacket(id -> new PartyPacket.Operations.Disband(id, partyId), null).getResult();
+        return LaneInstance.getInstance().getConnection().sendRequestPacket(new PartyRequest.Disband(partyId), null).getResult();
     }
 
     /**
@@ -196,9 +195,8 @@ public class InstanceParty implements LaneParty, ReplicaObject<Long, PartyRecord
      * @param player the uuid of the player
      * @return a {@link CompletableFuture} that is completed with the result: {@code true} if the player is now the owner of the party (or was already the owner), otherwise {@code false}
      */
-    public CompletableFuture<Boolean> setOwner(UUID player) {
-        Objects.requireNonNull(player, "player is null");
-        return LaneInstance.getInstance().getConnection().<Boolean>sendRequestPacket(id -> new PartyPacket.Operations.SetOwner(id, partyId, player), null).getResult();
+    public CompletableFuture<Boolean> setOwner(@NotNull UUID player) {
+        return LaneInstance.getInstance().getConnection().sendRequestPacket(new PartyRequest.SetOwner(partyId, player), null).getResult();
     }
 
     /**
@@ -207,7 +205,7 @@ public class InstanceParty implements LaneParty, ReplicaObject<Long, PartyRecord
      * @return a {@link CompletableFuture} that is completed with the result: {@code true} whether the party has been warped, otherwise {@code false}
      */
     public CompletableFuture<Boolean> warpParty() {
-        return LaneInstance.getInstance().getConnection().<Boolean>sendRequestPacket(id -> new PartyPacket.Operations.Warp(id, partyId), null).getResult();
+        return LaneInstance.getInstance().getConnection().sendRequestPacket(new PartyRequest.Warp(partyId), null).getResult();
     }
 
 }

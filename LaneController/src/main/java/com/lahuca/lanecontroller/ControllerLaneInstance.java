@@ -17,6 +17,7 @@ package com.lahuca.lanecontroller;
 
 import com.lahuca.lane.game.Slottable;
 import com.lahuca.lane.records.InstanceRecord;
+import com.lahuca.lane.records.QueueTypeRecord;
 import com.lahuca.lane.records.RecordConverterApplier;
 
 import java.net.InetSocketAddress;
@@ -26,12 +27,11 @@ public final class ControllerLaneInstance implements RecordConverterApplier<Inst
 
     private final String id;
     private final InetSocketAddress gameAddress;
-    private String type;
-
     private final HashSet<UUID> reserved = new HashSet<>();
     private final HashSet<UUID> online = new HashSet<>();
     private final HashSet<UUID> players = new HashSet<>();
     private final HashSet<UUID> playing = new HashSet<>();
+    private String type;
     private boolean onlineJoinable;
     private boolean playersJoinable;
     private boolean playingJoinable;
@@ -133,31 +133,37 @@ public final class ControllerLaneInstance implements RecordConverterApplier<Inst
 
     @Override
     public InstanceRecord convertRecord() {
-        return new InstanceRecord(id, gameAddress.getHostString(), gameAddress.getPort(), type, reserved, online, players, playing, onlineJoinable, playersJoinable,
-                playingJoinable, maxOnlineSlots, maxPlayersSlots, maxPlayingSlots, onlineKickable, playersKickable,
-                playingKickable,isPrivate);
+        return new InstanceRecord(id, gameAddress.getHostString(), gameAddress.getPort(), type, reserved,
+                new QueueTypeRecord(online, onlineJoinable, maxOnlineSlots, onlineKickable),
+                new QueueTypeRecord(players, playersJoinable, maxPlayersSlots, playersKickable),
+                new QueueTypeRecord(playing, playingJoinable, maxPlayingSlots, playingKickable), isPrivate);
     }
 
     @Override
     public void applyRecord(InstanceRecord record) {
         type = record.type();
         reserved.clear();
-        reserved.addAll(record.reserved());
         online.clear();
-        online.addAll(record.online());
         players.clear();
-        players.addAll(record.players());
         playing.clear();
-        playing.addAll(record.playing());
-        onlineJoinable = record.onlineJoinable();
-        playersJoinable = record.playersJoinable();
-        playingJoinable = record.playingJoinable();
-        maxOnlineSlots = record.maxOnlineSlots();
-        maxPlayersSlots = record.maxPlayersSlots();
-        maxPlayingSlots = record.maxPlayingSlots();
-        onlineKickable = record.onlineKickable();
-        playersKickable = record.playersKickable();
-        playingKickable = record.playingKickable();
+
+        reserved.addAll(record.reserved());
+        online.addAll(record.online().uuids());
+        players.addAll(record.players().uuids());
+        playing.addAll(record.playing().uuids());
+
+        onlineJoinable = record.online().joinable();
+        playersJoinable = record.players().joinable();
+        playingJoinable = record.playing().joinable();
+
+        maxOnlineSlots = record.online().maxSlots();
+        maxPlayersSlots = record.players().maxSlots();
+        maxPlayingSlots = record.playing().maxSlots();
+
+        onlineKickable = record.online().kickable();
+        playersKickable = record.players().kickable();
+        playingKickable = record.playing().kickable();
+
         isPrivate = record.isPrivate();
     }
 

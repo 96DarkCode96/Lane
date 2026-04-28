@@ -2,6 +2,7 @@ package com.lahuca.lanecontroller;
 
 import com.lahuca.lane.game.LaneGame;
 import com.lahuca.lane.records.GameRecord;
+import com.lahuca.lane.records.QueueTypeRecord;
 import com.lahuca.lane.records.RecordConverterApplier;
 import com.lahuca.lane.records.StatePropertyRecord;
 
@@ -152,9 +153,10 @@ public class ControllerGame implements RecordConverterApplier<GameRecord>, LaneG
     public GameRecord convertRecord() {
         HashMap<String, StatePropertyRecord> propertyRecords = new HashMap<>();
         properties.forEach((k, v) -> propertyRecords.put(k, v.convertRecord()));
-        return new GameRecord(gameId, instanceId, gameType, gameMode, gameMap, reserved, online, players, playing,
-                onlineJoinable, playersJoinable, playingJoinable, maxOnlineSlots, maxPlayersSlots, maxPlayingSlots,
-                onlineKickable, playersKickable, playingKickable, isPrivate, state, propertyRecords);
+        return new GameRecord(gameId, instanceId, gameType, gameMode, gameMap, reserved,
+                new QueueTypeRecord(online, onlineJoinable, maxOnlineSlots, onlineKickable),
+                new QueueTypeRecord(players, playersJoinable, maxPlayersSlots, playersKickable),
+                new QueueTypeRecord(playing, playingJoinable, maxPlayingSlots, playingKickable), isPrivate, state, propertyRecords);
     }
 
     @Override
@@ -165,20 +167,20 @@ public class ControllerGame implements RecordConverterApplier<GameRecord>, LaneG
         reserved.clear();
         reserved.addAll(record.reserved());
         online.clear();
-        online.addAll(record.online());
+        online.addAll(record.online().uuids());
         players.clear();
-        players.addAll(record.players());
+        players.addAll(record.players().uuids());
         playing.clear();
-        playing.addAll(record.playing());
-        onlineJoinable = record.onlineJoinable();
-        playersJoinable = record.playersJoinable();
-        playingJoinable = record.playingJoinable();
-        maxOnlineSlots = record.maxOnlineSlots();
-        maxPlayersSlots = record.maxPlayersSlots();
-        maxPlayingSlots = record.maxPlayingSlots();
-        onlineKickable = record.onlineKickable();
-        playersKickable = record.playersKickable();
-        playingKickable = record.playingKickable();
+        playing.addAll(record.playing().uuids());
+        onlineJoinable = record.online().joinable();
+        playersJoinable = record.players().joinable();
+        playingJoinable = record.playing().joinable();
+        maxOnlineSlots = record.online().maxSlots();
+        maxPlayersSlots = record.players().maxSlots();
+        maxPlayingSlots = record.playing().maxSlots();
+        onlineKickable = record.online().kickable();
+        playersKickable = record.players().kickable();
+        playingKickable = record.playing().kickable();
         isPrivate = record.isPrivate();
         state = record.state();
         properties.clear();

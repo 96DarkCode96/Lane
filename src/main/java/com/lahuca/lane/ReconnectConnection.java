@@ -22,19 +22,6 @@ public interface ReconnectConnection extends Connection {
     void reconnect();
 
     /**
-     * Closes the connection upon which it is being reconnected.
-     * This is useful for when the connection has gone down and a reconnect is preferred.
-     * This will only reconnect when it is allowed within the tied connection.
-     */
-    void closeAndReconnect();
-
-    /**
-     * Sets the runnable to run when a reconnect has happened.
-     * @param onReconnect the runnable to run.
-     */
-    void setOnReconnect(Runnable onReconnect);
-
-    /**
      * Disables reconnecting.
      */
     void disableReconnect();

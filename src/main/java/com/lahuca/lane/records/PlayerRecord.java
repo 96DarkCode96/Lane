@@ -15,10 +15,32 @@
  */
 package com.lahuca.lane.records;
 
+import com.lahuca.lane.connection.codec.Codec;
+import com.lahuca.lane.connection.codec.Codecs;
 import com.lahuca.lane.queue.QueueRequest;
+import io.netty.buffer.ByteBuf;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
 
-public record PlayerRecord(UUID uuid, String username, UUID networkProfileUuid, String nickname, QueueRequest queueRequest,
-						   String instanceId, Long gameId, PlayerStateRecord state, Long partyId, int queuePriority) {
+public record PlayerRecord(@NotNull UUID uuid, @NotNull String username, @NotNull UUID networkProfileUuid,
+                           @Nullable String nickname, @Nullable QueueRequest queueRequest,
+                           @Nullable String instanceId, @Nullable Long gameId, @NotNull PlayerStateRecord state,
+                           @Nullable Long partyId, int queuePriority) {
+
+    public static final @NotNull Codec<ByteBuf, PlayerRecord> CODEC = Codec.composite(
+            Codecs.UUID, PlayerRecord::uuid,
+            Codecs.PLAYER_NAME, PlayerRecord::username,
+            Codecs.UUID, PlayerRecord::networkProfileUuid,
+            Codecs.nullable(Codecs.PLAYER_NAME), PlayerRecord::nickname,
+            Codecs.nullable(QueueRequest.CODEC), PlayerRecord::queueRequest,
+            Codecs.NULL_STRING, PlayerRecord::instanceId,
+            Codecs.NULL_LONG, PlayerRecord::gameId,
+            PlayerStateRecord.CODEC, PlayerRecord::state,
+            Codecs.NULL_LONG, PlayerRecord::partyId,
+            Codecs.VAR_INT, PlayerRecord::queuePriority,
+            PlayerRecord::new
+    );
+
 }

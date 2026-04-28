@@ -1,25 +1,25 @@
 package com.lahuca.lane.connection.request;
 
+import com.lahuca.lane.connection.request.payloads.response.Error;
+import org.jetbrains.annotations.NotNull;
+
 import java.util.StringJoiner;
 
 public class ResponseErrorException extends RuntimeException {
 
-    private final ResponseError responseError;
+    private final @NotNull Error responseError;
 
-    public ResponseErrorException(ResponseError responseError) {
+    public ResponseErrorException(@NotNull Error responseError) {
         super("An error occurred on the other side of the connection: " + responseError.message());
         this.responseError = responseError;
     }
 
-    public ResponseErrorException(Throwable throwable) {
-        this(new ResponseError(throwable));
+    public ResponseErrorException(@NotNull String message) {
+        this(new Error(ResponseError.UNKNOWN, message));
     }
 
-    public ResponseErrorException(String message) {
-        this(new ResponseError(message));
-    }
-
-    public ResponseError getResponseError() {
+    @NotNull
+    public Error getResponseError() {
         return responseError;
     }
 

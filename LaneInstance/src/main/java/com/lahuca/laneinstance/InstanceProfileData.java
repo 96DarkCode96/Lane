@@ -1,13 +1,11 @@
 package com.lahuca.laneinstance;
 
+import com.lahuca.lane.connection.request.payloads.response.VoidResult;
 import com.lahuca.lane.data.profile.ProfileData;
 import com.lahuca.lane.data.profile.ProfileType;
 import com.lahuca.lane.records.ProfileRecord;
 
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Objects;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -15,7 +13,6 @@ import java.util.concurrent.CompletableFuture;
  * It is implementation-dependent if the information within this object is real time on the controller.
  */
 public class InstanceProfileData extends ProfileData {
-
 
     InstanceProfileData(UUID id, ProfileType type) {
         this(id, type, new HashSet<>(), new HashMap<>());
@@ -29,7 +26,7 @@ public class InstanceProfileData extends ProfileData {
         this(profileData.getId(), profileData.getType(), new HashSet<>(profileData.getSuperProfiles()), new HashMap<>(profileData.getSubProfiles()));
     }
 
-    InstanceProfileData(UUID id, ProfileType type, HashSet<UUID> superProfiles, HashMap<String, HashMap<UUID, Boolean>> subProfiles) {
+    InstanceProfileData(UUID id, ProfileType type, Set<UUID> superProfiles, Map<String, Map<UUID, Boolean>> subProfiles) {
         super(id, type, superProfiles, subProfiles);
     }
 
@@ -71,7 +68,7 @@ public class InstanceProfileData extends ProfileData {
 
     @Override
     public CompletableFuture<Boolean> addSubProfile(ProfileData subProfile, String name, boolean active) {
-        if(!(subProfile instanceof InstanceProfileData subProfileInstance)) {
+        if (!(subProfile instanceof InstanceProfileData subProfileInstance)) {
             throw new IllegalArgumentException("subProfile is not a InstanceProfileData");
         }
         return LaneInstance.getInstance().getDataManager().addSubProfile(this, subProfileInstance, name, active);
@@ -79,7 +76,7 @@ public class InstanceProfileData extends ProfileData {
 
     @Override
     public CompletableFuture<Boolean> removeSubProfile(ProfileData subProfile, String name) {
-        if(!(subProfile instanceof InstanceProfileData subProfileInstance)) {
+        if (!(subProfile instanceof InstanceProfileData subProfileInstance)) {
             throw new IllegalArgumentException("subProfile is not a InstanceProfileData");
         }
         return LaneInstance.getInstance().getDataManager().removeSubProfile(this, subProfileInstance, name);

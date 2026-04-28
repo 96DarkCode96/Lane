@@ -1,9 +1,11 @@
 package com.lahuca.laneinstance.game;
 
 import com.lahuca.lane.records.GameRecord;
+import com.lahuca.lane.records.QueueTypeRecord;
 import com.lahuca.lane.records.StatePropertyRecord;
 import com.lahuca.laneinstance.InstanceStateProperty;
 import org.jetbrains.annotations.NotNull;
+import org.jspecify.annotations.NonNull;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -13,15 +15,15 @@ import java.util.UUID;
 public abstract class AbstractInstanceGame implements InstanceGame {
 
     private final long gameId;
-    private final String instanceId;
-    private String gameType;
-    private String gameMode;
-    private String gameMap;
-
+    private final @NotNull String instanceId;
     private final HashSet<UUID> reserved = new HashSet<>();
     private final HashSet<UUID> online = new HashSet<>();
     private final HashSet<UUID> players = new HashSet<>();
     private final HashSet<UUID> playing = new HashSet<>();
+    private final HashMap<String, InstanceStateProperty> properties = new HashMap<>();
+    private String gameType;
+    private String gameMode;
+    private String gameMap;
     private boolean onlineJoinable;
     private boolean playersJoinable;
     private boolean playingJoinable;
@@ -32,11 +34,9 @@ public abstract class AbstractInstanceGame implements InstanceGame {
     private boolean playersKickable;
     private boolean playingKickable;
     private boolean isPrivate;
-
     private String state;
-    private final HashMap<String, InstanceStateProperty> properties = new HashMap<>();
 
-    public AbstractInstanceGame(long gameId, String instanceId, String gameType, String gameMode, String gameMap, boolean onlineJoinable, boolean playersJoinable, boolean playingJoinable, int maxOnlineSlots, int maxPlayersSlots, int maxPlayingSlots, boolean onlineKickable, boolean playersKickable, boolean playingKickable, boolean isPrivate, String state) {
+    public AbstractInstanceGame(long gameId, @NonNull String instanceId, String gameType, String gameMode, String gameMap, boolean onlineJoinable, boolean playersJoinable, boolean playingJoinable, int maxOnlineSlots, int maxPlayersSlots, int maxPlayingSlots, boolean onlineKickable, boolean playersKickable, boolean playingKickable, boolean isPrivate, String state) {
         this.gameId = gameId;
         this.instanceId = instanceId;
         this.gameType = gameType;
@@ -69,7 +69,7 @@ public abstract class AbstractInstanceGame implements InstanceGame {
     }
 
     @Override
-    public String getInstanceId() {
+    public @NonNull String getInstanceId() {
         return instanceId;
     }
 
@@ -104,6 +104,21 @@ public abstract class AbstractInstanceGame implements InstanceGame {
     public void setGameMap(String gameMap) {
         this.gameMap = gameMap;
         sendGameStatus();
+    }
+
+    @Override
+    public Optional<String> getState() {
+        return Optional.ofNullable(state);
+    }
+
+    public void setState(String state) {
+        this.state = state;
+        sendGameStatus();
+    }
+
+    @Override
+    public HashMap<String, InstanceStateProperty> getProperties() {
+        return properties;
     }
 
     @Override
@@ -226,29 +241,14 @@ public abstract class AbstractInstanceGame implements InstanceGame {
         sendGameStatus();
     }
 
-    public void setState(String state) {
-        this.state = state;
-        sendGameStatus();
-    }
-
-    @Override
-    public Optional<String> getState() {
-        return Optional.ofNullable(state);
-    }
-
-    @Override
-    public HashMap<String, InstanceStateProperty> getProperties() {
-        return properties;
-    }
-
     @Override
     public GameRecord convertRecord() {
         HashMap<String, StatePropertyRecord> propertyRecords = new HashMap<>();
         properties.forEach((k, v) -> propertyRecords.put(k, v.convertRecord()));
-        return new GameRecord(gameId, instanceId, gameType, gameMode, gameMap, reserved, online, players, playing,
-                onlineJoinable, playersJoinable, playingJoinable, maxOnlineSlots, maxPlayersSlots, maxPlayingSlots,
-                onlineKickable, playersKickable, playingKickable, isPrivate,
-                state, propertyRecords);
+        return new GameRecord(gameId, instanceId, gameType, gameMode, gameMap, reserved,
+                new QueueTypeRecord(online, onlineJoinable, maxOnlineSlots, onlineKickable),
+                new QueueTypeRecord(players, playersJoinable, maxPlayersSlots, playersKickable),
+                new QueueTypeRecord(playing, playingJoinable, maxPlayingSlots, playingKickable), isPrivate, state, propertyRecords);
     }
 
 }

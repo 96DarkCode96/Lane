@@ -16,19 +16,22 @@
 package com.lahuca.lane.connection.packet;
 
 import com.lahuca.lane.connection.Packet;
+import com.lahuca.lane.connection.PacketType;
+import com.lahuca.lane.connection.PacketTypes;
+import com.lahuca.lane.connection.codec.Codec;
 import com.lahuca.lane.records.InstanceRecord;
+import io.netty.buffer.ByteBuf;
+import org.jetbrains.annotations.NotNull;
 
-public record InstanceStatusUpdatePacket(InstanceRecord record) implements Packet {
+public record InstanceStatusUpdatePacket(@NotNull InstanceRecord record) implements Packet {
 
-    public static final String packetId = "instanceStatusUpdate";
-
-    static {
-        Packet.registerPacket(packetId, InstanceStatusUpdatePacket.class);
-    }
+    public static final @NotNull Codec<ByteBuf, InstanceStatusUpdatePacket> PACKET_CODEC = Codec.composite(
+            InstanceRecord.CODEC, InstanceStatusUpdatePacket::record,
+            InstanceStatusUpdatePacket::new
+    );
 
     @Override
-    public String getPacketId() {
-        return packetId;
+    public @NotNull PacketType<? extends Packet> type() {
+        return PacketTypes.INSTANCE_STATUS_UPDATE;
     }
-
 }

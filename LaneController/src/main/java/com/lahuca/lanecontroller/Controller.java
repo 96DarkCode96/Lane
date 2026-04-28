@@ -17,13 +17,13 @@ package com.lahuca.lanecontroller;
 
 import com.google.gson.Gson;
 import com.lahuca.lane.connection.Connection;
-import com.lahuca.lane.connection.Packet;
-import com.lahuca.lane.connection.packet.*;
-import com.lahuca.lane.connection.socket.server.ServerSocketConnection;
+import com.lahuca.lane.connection.netty.server.LaneServer;
+import com.lahuca.lane.connection.request.payloads.request.GameShutdown;
 import com.lahuca.lane.data.manager.DataManager;
 import com.lahuca.lane.events.LaneEvent;
 import com.lahuca.lanecontroller.events.InstanceUnregisterEvent;
 import net.kyori.adventure.text.Component;
+import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
 import java.util.*;
@@ -41,6 +41,39 @@ public abstract class Controller {
     // TODO Add values to Party events!
 
     private static Controller instance;
+    private final Gson gson;
+    private final @NotNull Connection connection;
+    private final @NotNull DataManager dataManager;
+    private final ControllerDataManager controllerDataManager;
+    private final ControllerPlayerManager playerManager;
+    private final ControllerPartyManager partyManager;
+    private final ControllerFriendshipManager friendshipManager;
+    private final HashMap<Long, ControllerGame> games = new HashMap<>(); // Games are only registered because of instances
+    private final HashMap<String, ControllerLaneInstance> instances = new HashMap<>(); // Additional data for the instances
+
+    protected Controller(Gson gson, @NotNull Connection connection, @NotNull DataManager dataManager) throws IOException {
+        instance = this;
+        this.gson = gson;
+        this.connection = connection;
+        this.dataManager = dataManager;
+        controllerDataManager = new ControllerDataManager(this, dataManager, gson);
+        playerManager = new ControllerPlayerManager(this, dataManager);
+        partyManager = new ControllerPartyManager(this, dataManager);
+        friendshipManager = new ControllerFriendshipManager(this, dataManager, gson);
+
+        // TODO: Ensure all packets & payloads are registered
+
+        if (connection instanceof LaneServer laneServer) {
+            // TODO Definitely change the type!
+            laneServer.setOnClientRemove(id -> {
+                ControllerLaneInstance old = instances.remove(id);
+                if (old != null) handleControllerEvent(new InstanceUnregisterEvent(old));
+                // Kick players.
+                // TODO Maybe run some other stuff when it is done? Like kicking players. Remove the instance!
+            });
+        }
+        connection.initialise(new ControllerInputPacket(this, dataManager, games, instances));
+    }
 
     public static Controller getInstance() {
         return instance;
@@ -57,44 +90,6 @@ public abstract class Controller {
      */
     public static Optional<ControllerPlayer> getPlayer(UUID uuid) {
         return getInstance().getPlayerManager().getPlayer(uuid);
-    }
-
-    private final Gson gson;
-
-    private final Connection connection;
-    private final DataManager dataManager;
-
-    private final ControllerDataManager controllerDataManager;
-    private final ControllerPlayerManager playerManager;
-    private final ControllerPartyManager partyManager;
-    private final ControllerFriendshipManager friendshipManager;
-
-    private final HashMap<Long, ControllerGame> games = new HashMap<>(); // Games are only registered because of instances
-    private final HashMap<String, ControllerLaneInstance> instances = new HashMap<>(); // Additional data for the instances
-
-
-    public Controller(Gson gson, Connection connection, DataManager dataManager) throws IOException {
-        instance = this;
-        this.gson = gson;
-        this.connection = connection;
-        this.dataManager = dataManager;
-        controllerDataManager = new ControllerDataManager(this, dataManager, gson);
-        playerManager = new ControllerPlayerManager(this, dataManager);
-        partyManager = new ControllerPartyManager(this, dataManager);
-        friendshipManager = new ControllerFriendshipManager(this, dataManager, gson);
-
-        Packet.registerPackets();
-
-        if (connection instanceof ServerSocketConnection serverSocketConnection) {
-            // TODO Definitely change the type!
-            serverSocketConnection.setOnClientRemove(id -> {
-                ControllerLaneInstance old = instances.remove(id);
-                if(old != null) handleControllerEvent(new InstanceUnregisterEvent(old));
-                // Kick players.
-                // TODO Maybe run some other stuff when it is done? Like kicking players. Remove the instance!
-            });
-        }
-        connection.initialise(new ControllerInputPacket(this, dataManager, games, instances));
     }
 
     public void shutdown() {
@@ -150,8 +145,8 @@ public abstract class Controller {
      * @param game the game to shut down
      * @return a {@link CompletableFuture} with a void to signify success: it has been shut down
      */
-    public CompletableFuture<Void> shutdownGame(ControllerGame game) {
-        return connection.<Void>sendRequestPacket(id -> new GameShutdownRequestPacket(id, game.getGameId()), game.getInstanceId()).getResult();
+    public CompletableFuture<Void> shutdownGame(@NotNull ControllerGame game) {
+        return connection.sendRequestPacket(new GameShutdown(game.getGameId()), game.getInstanceId()).getResult();
     }
 
     /**
