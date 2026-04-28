@@ -17,6 +17,12 @@ type = "SOCKET"
 [connection.socket]
 ssl = true
 
+# ===================================================================
+# Authentication
+# ===================================================================
+[connection.auth]
+enabled = false
+clientSecrets = { "LaneServer-1" = "randomSecret" } # key-value pairs
 
 # ===================================================================
 # Data Manager

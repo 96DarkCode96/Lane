@@ -29,18 +29,21 @@ import java.util.concurrent.TimeUnit;
 public abstract class LaneClient extends RequestHandler implements ReconnectConnection {
     private final @NotNull EventLoopGroup workerGroup;
     private final @NotNull Bootstrap connectionBootstrap;
-    private final @NotNull String id;
-    private final @NotNull String ip;
-    private final int port;
+
+    private final @NotNull String clientId;
+    private final @NotNull String controllerAddress;
+    private final int controllerPort;
+
     private boolean reconnect = true;
     private Channel channel;
     private PacketListener listener;
     private int failedConnects = 0;
 
-    public LaneClient(@NotNull String id, @NotNull String ip, int port, boolean useSSL) {
-        this.id = id;
-        this.ip = ip;
-        this.port = port;
+    public LaneClient(@NotNull String clientId, @NotNull String controllerAddress, int controllerPort, boolean useSSL, @Nullable String authSecret) {
+        this.clientId = clientId;
+        this.controllerAddress = controllerAddress;
+        this.controllerPort = controllerPort;
+
         this.workerGroup = new MultiThreadIoEventLoopGroup(NioIoHandler.newFactory());
         this.connectionBootstrap = new Bootstrap()
                 .group(workerGroup)
@@ -54,10 +57,10 @@ public abstract class LaneClient extends RequestHandler implements ReconnectConn
 
                         // TODO: Add length decoder (anti-fragmentation)
                         pipeline.addLast("timeout", new IdleStateHandler(60, 0, 30, TimeUnit.SECONDS));
-                        pipeline.addLast("frame-discard", new FrameDiscarder(id));
+                        pipeline.addLast("frame-discard", new FrameDiscarder(clientId));
                         pipeline.addLast("frame-codec", new FrameCodec());
-                        pipeline.addLast("handshake", new HandshakeIssuer(LaneClient.this));
-                        pipeline.addLast("keep-alive", new KeepAliveHandler(id));
+                        pipeline.addLast("handshake", new HandshakeIssuer(LaneClient.this, authSecret));
+                        pipeline.addLast("keep-alive", new KeepAliveHandler(clientId));
                         pipeline.addLast("frame-handler", new ClientPacketHandler(LaneClient.this));
                     }
                 });
@@ -68,14 +71,14 @@ public abstract class LaneClient extends RequestHandler implements ReconnectConn
         return Optional.ofNullable(listener);
     }
 
+    public void setListener(@Nullable PacketListener listener) {
+        this.listener = listener;
+    }
+
     @Override
     public void initialise(@NotNull PacketListener listener) throws IOException {
         this.listener = listener;
         connect();
-    }
-
-    public void setListener(@Nullable PacketListener listener) {
-        this.listener = listener;
     }
 
     @Override
@@ -91,9 +94,9 @@ public abstract class LaneClient extends RequestHandler implements ReconnectConn
     public void sendPacket(@NotNull Packet packet, @Nullable String destination) {
         if (channel == null || !channel.isActive())
             return;
-        if (destination != null && destination.equals(id))
+        if (destination != null && destination.equals(clientId))
             return;
-        channel.writeAndFlush(new PacketFrame(packet, id, destination));
+        channel.writeAndFlush(new PacketFrame(packet, clientId, destination));
     }
 
     @Override
@@ -117,7 +120,7 @@ public abstract class LaneClient extends RequestHandler implements ReconnectConn
 
     @Override
     public void connect() {
-        this.connectionBootstrap.connect(ip, port).addListener((ChannelFutureListener) future -> {
+        this.connectionBootstrap.connect(controllerAddress, controllerPort).addListener((ChannelFutureListener) future -> {
             if (future.isSuccess()) {
                 this.failedConnects = 0;
                 this.channel = future.channel();
@@ -152,8 +155,8 @@ public abstract class LaneClient extends RequestHandler implements ReconnectConn
     }
 
     @NotNull
-    public String getId() {
-        return this.id;
+    public String getClientId() {
+        return this.clientId;
     }
 
     public abstract void onClose(boolean finalClose);

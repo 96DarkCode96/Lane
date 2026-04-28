@@ -2,7 +2,6 @@ package com.lahuca.lanecontroller;
 
 import com.google.gson.Gson;
 import com.lahuca.lane.connection.request.ResponseErrorException;
-import com.lahuca.lane.connection.request.payloads.response.VoidResult;
 import com.lahuca.lane.data.DataObject;
 import com.lahuca.lane.data.DataObjectId;
 import com.lahuca.lane.data.PermissionKey;

@@ -19,6 +19,7 @@ import com.lahuca.lane.game.Slottable;
 import com.lahuca.lane.records.InstanceRecord;
 import com.lahuca.lane.records.QueueTypeRecord;
 import com.lahuca.lane.records.RecordConverterApplier;
+import org.jetbrains.annotations.NotNull;
 
 import java.net.InetSocketAddress;
 import java.util.*;
@@ -43,10 +44,10 @@ public final class ControllerLaneInstance implements RecordConverterApplier<Inst
     private boolean playingKickable;
     private boolean isPrivate;
 
-    ControllerLaneInstance(InstanceRecord record) {
-        this.id = record.id();
-        this.gameAddress = new InetSocketAddress(record.gameAddress() == null ? "localhost" : record.gameAddress(), record.gameAddressPort());
-        applyRecord(record);
+    ControllerLaneInstance(@NotNull InstanceRecord rec) {
+        this.id = rec.id();
+        this.gameAddress = new InetSocketAddress(rec.gameAddress(), rec.gameAddressPort());
+        applyRecord(rec);
     }
 
     public String getId() {

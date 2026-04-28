@@ -1,6 +1,8 @@
 package com.lahuca.lanecontrollervelocity;
 
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 public class VelocityControllerConfiguration {
 
@@ -37,11 +39,13 @@ public class VelocityControllerConfiguration {
         private final int port;
         private final Type type;
         private final Socket socket;
+        private final Auth auth;
 
         public Connection() {
             port = 3306;
             type = Type.SOCKET;
             socket = new Socket();
+            auth = new Auth();
         }
 
         public int getPort() {
@@ -56,10 +60,30 @@ public class VelocityControllerConfiguration {
             return socket;
         }
 
+        public Auth getAuth() {
+            return auth;
+        }
+
         public enum Type {
-
             SOCKET
+        }
 
+        public static class Auth {
+            private final boolean enabled;
+            private final Map<String, String> clientSecrets;
+
+            public Auth() {
+                this.enabled = false;
+                this.clientSecrets = new HashMap<>();
+            }
+
+            public boolean isEnabled() {
+                return enabled;
+            }
+
+            public Map<String, String> getClientSecrets() {
+                return clientSecrets;
+            }
         }
 
         public static class Socket {
@@ -103,9 +127,7 @@ public class VelocityControllerConfiguration {
         }
 
         public enum Type {
-
             FILE, MYSQL
-
         }
 
         public static class File {

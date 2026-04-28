@@ -21,6 +21,8 @@ import com.lahuca.lane.LanePlayerState;
 import com.lahuca.lane.LaneStateProperty;
 import com.lahuca.lane.MessagesResourceBundle;
 import com.lahuca.lane.connection.Connection;
+import com.lahuca.lane.connection.auth.AuthenticationService;
+import com.lahuca.lane.connection.auth.SecretAuthService;
 import com.lahuca.lane.connection.netty.server.LaneServer;
 import com.lahuca.lane.connection.packet.QueueCancelledPacket;
 import com.lahuca.lane.connection.request.payloads.response.VoidResult;
@@ -103,6 +105,7 @@ public class VelocityController {
     private final Logger logger;
     private final Path dataDirectory;
     private VelocityControllerConfiguration configuration = null;
+    private AuthenticationService authService;
     private Controller controller = null;
 
     @Inject
@@ -162,7 +165,16 @@ public class VelocityController {
 
     @Subscribe
     public void onProxyInitialization(ProxyInitializeEvent event) {
+        // Config
         initializeConfig();
+
+        // Auth
+        if(configuration.getConnection().getAuth().isEnabled())
+            authService = new SecretAuthService(configuration.getConnection().getAuth().getClientSecrets());
+        else
+            authService = AuthenticationService.NO_AUTH;
+
+        // Translation
         MessagesResourceBundle messages = new MessagesResourceBundle(new File(dataDirectory.toFile(), "lang"), "messages", Locale.ENGLISH, "messages.properties", this.getClass());
         messages.initialize(); // Initializes default resource bundle TODO Load state
         try {
@@ -175,7 +187,7 @@ public class VelocityController {
         // Connection
         Connection connection = null;
         if(configuration.getConnection().getType() == VelocityControllerConfiguration.Connection.Type.SOCKET) {
-            connection = new LaneServer(configuration.getConnection().getPort(), configuration.getConnection().getSocket().isSsl());
+            connection = new LaneServer(configuration.getConnection().getPort(), configuration.getConnection().getSocket().isSsl(), authService);
         }
 
         // Data Manager

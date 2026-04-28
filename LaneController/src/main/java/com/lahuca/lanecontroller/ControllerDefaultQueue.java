@@ -153,11 +153,10 @@ public class ControllerDefaultQueue {
             kicked = true;
         }
         if (!game.hasQueueSlots(slots.keySet(), queueType)) {
-            if (!game.isQueueJoinable(queueType)) return false;
-            if (!kicked) {
-                if (!allowKick || game.findKickableLanePlayers(slots, queueType, null, Controller::getPlayer) == null)
-                    return false;
-            }
+            if (!game.isQueueJoinable(queueType))
+                return false;
+            if (!kicked)
+                return allowKick && game.findKickableLanePlayers(slots, queueType, null, Controller::getPlayer) != null;
         }
         return true;
     }

@@ -41,7 +41,6 @@ public abstract class Controller {
     // TODO Add values to Party events!
 
     private static Controller instance;
-    private final Gson gson;
     private final @NotNull Connection connection;
     private final @NotNull DataManager dataManager;
     private final ControllerDataManager controllerDataManager;
@@ -53,7 +52,6 @@ public abstract class Controller {
 
     protected Controller(Gson gson, @NotNull Connection connection, @NotNull DataManager dataManager) throws IOException {
         instance = this;
-        this.gson = gson;
         this.connection = connection;
         this.dataManager = dataManager;
         controllerDataManager = new ControllerDataManager(this, dataManager, gson);

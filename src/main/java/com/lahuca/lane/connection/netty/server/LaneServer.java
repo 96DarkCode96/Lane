@@ -1,5 +1,6 @@
 package com.lahuca.lane.connection.netty.server;
 
+import com.lahuca.lane.connection.auth.AuthenticationService;
 import com.lahuca.lane.connection.Connection;
 import com.lahuca.lane.connection.Packet;
 import com.lahuca.lane.connection.netty.FrameCodec;
@@ -32,14 +33,16 @@ public class LaneServer extends RequestHandler implements Connection {
     private final @NotNull EventLoopGroup bossGroup;
     private final @NotNull EventLoopGroup workerGroup;
     private final @NotNull Map<String, ServerConnection> clients = new ConcurrentHashMap<>();
+    private final @NotNull AuthenticationService authService;
     private final int port;
     private @Nullable Consumer<String> onClientRemove;
     private Channel serverChannel;
 
-    public LaneServer(int port, boolean useSSL) {
+    public LaneServer(int port, boolean useSSL, @NotNull AuthenticationService authService) {
         this.port = port;
         this.bossGroup = new MultiThreadIoEventLoopGroup(NioIoHandler.newFactory());
         this.workerGroup = new MultiThreadIoEventLoopGroup(NioIoHandler.newFactory());
+        this.authService = authService;
     }
 
     @Override
@@ -66,7 +69,7 @@ public class LaneServer extends RequestHandler implements Connection {
                         pipeline.addLast("timeout", new IdleStateHandler(60, 0, 30, TimeUnit.SECONDS));
                         pipeline.addLast("frame-forward", new FrameForwarder(LaneServer.this));
                         pipeline.addLast("frame-codec", new FrameCodec());
-                        pipeline.addLast("handshake", new HandshakeHandler() {
+                        pipeline.addLast("handshake", new HandshakeHandler(authService) {
                             @Override
                             public boolean register(@NotNull String clientId) {
                                 if (clients.containsKey(clientId))

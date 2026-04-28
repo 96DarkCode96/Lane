@@ -3,6 +3,8 @@ package com.lahuca.lane.connection.packet;
 import com.lahuca.lane.connection.Connection;
 import com.lahuca.lane.connection.Packet;
 import com.lahuca.lane.connection.PacketFrame;
+import com.lahuca.lane.connection.auth.AuthenticationService;
+import com.lahuca.lane.connection.auth.SecretAuthService;
 import com.lahuca.lane.connection.codec.Codecs;
 import com.lahuca.lane.connection.netty.FrameCodec;
 import com.lahuca.lane.connection.netty.PacketListener;
@@ -27,6 +29,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -87,7 +90,7 @@ class NetworkTests {
 
     @Test
     void handshakeIssuer() {
-        LaneClient laneClient = new LaneClient("Test-1", "localhost", 0, false) {
+        LaneClient laneClient = new LaneClient("Test-1", "localhost", 0, false, null) {
             @Override
             public void onClose(boolean finalClose) {
                 // ignored
@@ -116,7 +119,7 @@ class NetworkTests {
                 return null; // ignored
             }
         });
-        HandshakeIssuer handler = new HandshakeIssuer(laneClient);
+        HandshakeIssuer handler = new HandshakeIssuer(laneClient, null);
         EmbeddedChannel channel = new EmbeddedChannel(handler);
         channel.pipeline().fireChannelActive();
 
@@ -130,6 +133,7 @@ class NetworkTests {
         assertInstanceOf(ConnectionHandshakePacket.class, frame.packet());
         ConnectionHandshakePacket packet = (ConnectionHandshakePacket) frame.packet();
         assertEquals("Test-1", packet.clientId());
+        assertNull(packet.challenge());
 
         assertNull(channel.pipeline().get(HandshakeIssuer.class));
         assertTrue(onConnect.get());
@@ -274,7 +278,7 @@ class NetworkTests {
 
     @Test
     void testServerHandshakeHandler_1() {
-        EmbeddedChannel channel = new EmbeddedChannel(new HandshakeHandler() {
+        EmbeddedChannel channel = new EmbeddedChannel(new HandshakeHandler(AuthenticationService.NO_AUTH) {
             @Override
             public boolean register(@NotNull String clientId) {
                 return true;
@@ -288,46 +292,46 @@ class NetworkTests {
 
     @Test
     void testServerHandshakeHandler_2() {
-        EmbeddedChannel channel = new EmbeddedChannel(new HandshakeHandler() {
+        EmbeddedChannel channel = new EmbeddedChannel(new HandshakeHandler(AuthenticationService.NO_AUTH) {
             @Override
             public boolean register(@NotNull String clientId) {
                 return true;
             }
         });
 
-        channel.writeInbound(new PacketFrame(new ConnectionHandshakePacket("Lobby-2"), "Lobby-1", null));
+        channel.writeInbound(new PacketFrame(new ConnectionHandshakePacket("Lobby-2", System.currentTimeMillis(), null), "Lobby-1", null));
         assertFalse(channel.isActive());
     }
 
     @Test
     void testServerHandshakeHandler_3() {
-        EmbeddedChannel channel = new EmbeddedChannel(new HandshakeHandler() {
+        EmbeddedChannel channel = new EmbeddedChannel(new HandshakeHandler(AuthenticationService.NO_AUTH) {
             @Override
             public boolean register(@NotNull String clientId) {
                 return true;
             }
         });
 
-        channel.writeInbound(new PacketFrame(new ConnectionHandshakePacket("Lobby-2"), "Lobby-2", null));
+        channel.writeInbound(new PacketFrame(new ConnectionHandshakePacket("Lobby-2", System.currentTimeMillis(), null), "Lobby-2", null));
         assertTrue(channel.isActive());
     }
 
     @Test
     void testServerHandshakeHandler_4() {
-        EmbeddedChannel channel = new EmbeddedChannel(new HandshakeHandler() {
+        EmbeddedChannel channel = new EmbeddedChannel(new HandshakeHandler(AuthenticationService.NO_AUTH) {
             @Override
             public boolean register(@NotNull String clientId) {
                 return false;
             }
         });
 
-        channel.writeInbound(new PacketFrame(new ConnectionHandshakePacket("Lobby-2"), "Lobby-2", null));
+        channel.writeInbound(new PacketFrame(new ConnectionHandshakePacket("Lobby-2", System.currentTimeMillis(), null), "Lobby-2", null));
         assertFalse(channel.isActive());
     }
 
     @Test
     void testServerHandshakeHandler_5() {
-        EmbeddedChannel channel = new EmbeddedChannel(new HandshakeHandler() {
+        EmbeddedChannel channel = new EmbeddedChannel(new HandshakeHandler(AuthenticationService.NO_AUTH) {
             @Override
             public boolean register(@NotNull String clientId) {
                 return false;
@@ -335,6 +339,77 @@ class NetworkTests {
         });
 
         channel.writeInbound(new PacketFrame(new SendMessagePacket(UUID.randomUUID(), Component.empty()), "Lobby-2", null));
+        assertFalse(channel.isActive());
+    }
+
+    @Test
+    void testServerHandshakeHandler_6() {
+        EmbeddedChannel channel = new EmbeddedChannel(new HandshakeHandler(AuthenticationService.NO_AUTH) {
+            @Override
+            public boolean register(@NotNull String clientId) {
+                return true;
+            }
+        });
+
+        channel.writeInbound(new PacketFrame(new ConnectionHandshakePacket("Lobby-2", 0, null), "Lobby-2", null));
+        assertFalse(channel.isActive());
+    }
+
+    @Test
+    void testServerHandshakeHandler_7() {
+        EmbeddedChannel channel = new EmbeddedChannel(new HandshakeHandler(new SecretAuthService(Map.of())) {
+            @Override
+            public boolean register(@NotNull String clientId) {
+                return true;
+            }
+        });
+
+        assertDoesNotThrow(() -> channel.writeInbound(new PacketFrame(ConnectionHandshakePacket.of("Lobby-2", null), "Lobby-2", null)));
+        assertFalse(channel.isActive());
+    }
+
+    @Test
+    void testServerHandshakeHandler_8() {
+        EmbeddedChannel channel = new EmbeddedChannel(new HandshakeHandler(new SecretAuthService(Map.of(
+                "Lobby-2", "mySecret"
+        ))) {
+            @Override
+            public boolean register(@NotNull String clientId) {
+                return true;
+            }
+        });
+
+        assertDoesNotThrow(() -> channel.writeInbound(new PacketFrame(ConnectionHandshakePacket.of("Lobby-2", "mySecret"), "Lobby-2", null)));
+        assertTrue(channel.isActive());
+    }
+
+    @Test
+    void testServerHandshakeHandler_9() {
+        EmbeddedChannel channel = new EmbeddedChannel(new HandshakeHandler(new SecretAuthService(Map.of(
+                "Lobby-2", "mySecret"
+        ))) {
+            @Override
+            public boolean register(@NotNull String clientId) {
+                return true;
+            }
+        });
+
+        assertDoesNotThrow(() -> channel.writeInbound(new PacketFrame(ConnectionHandshakePacket.of("Lobby-2", "otherSecret"), "Lobby-2", null)));
+        assertFalse(channel.isActive());
+    }
+
+    @Test
+    void testServerHandshakeHandler_10() {
+        EmbeddedChannel channel = new EmbeddedChannel(new HandshakeHandler(new SecretAuthService(Map.of(
+                "Lobby-2", "mySecret"
+        ))) {
+            @Override
+            public boolean register(@NotNull String clientId) {
+                return true;
+            }
+        });
+
+        assertDoesNotThrow(() -> channel.writeInbound(new PacketFrame(ConnectionHandshakePacket.of("Lobby-1", "mySecret"), "Lobby-1", null)));
         assertFalse(channel.isActive());
     }
 }

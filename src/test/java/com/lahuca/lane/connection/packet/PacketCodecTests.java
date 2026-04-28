@@ -59,7 +59,8 @@ class PacketCodecTests {
                 Arguments.of(new KeepAliveRequestPacket(123456789)),
                 Arguments.of(new QueueCancelledPacket(UUID.randomUUID(), queueRequest, false)),
                 Arguments.of(new KeepAliveResponsePacket(123456789)),
-                Arguments.of(new ConnectionHandshakePacket("Lobby-1")),
+                Arguments.of(new ConnectionHandshakePacket("Lobby-1", System.currentTimeMillis(), "challengeCode")),
+                Arguments.of(new ConnectionHandshakePacket("Lobby-1", System.currentTimeMillis(), null)),
                 Arguments.of(new InstanceDisconnectPacket(UUID.randomUUID())),
                 Arguments.of(new InstanceUpdatePlayerPacket(playerRecord)),
                 Arguments.of(new InstanceStatusUpdatePacket(instanceRecord)),
@@ -154,7 +155,7 @@ class PacketCodecTests {
 
     @ParameterizedTest(name = "Testing Request Payload: {0}")
     @MethodSource("requestPayloads")
-    void testRequestPayload(@NotNull Payload.Request originalPayload) {
+    void testRequestPayload(@NotNull Payload.Request<?> originalPayload) {
         ByteBuf buf = Unpooled.buffer();
 
         try {
@@ -171,7 +172,7 @@ class PacketCodecTests {
 
     @ParameterizedTest(name = "Testing Response Payload: {0}")
     @MethodSource("responsePayloads")
-    void testResponsePayload(@NotNull Payload.Response originalPayload) {
+    void testResponsePayload(@NotNull Payload.Response<?> originalPayload) {
         ByteBuf buf = Unpooled.buffer();
 
         try {

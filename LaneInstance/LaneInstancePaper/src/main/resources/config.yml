@@ -18,5 +18,7 @@ connection:
   ip: "localhost"
   # Currently, only SOCKET is supported
   type: "SOCKET"
+  # Used for authentication with Controller
+  clientSecret: "clientsUniqueSecretCode"
   socket:
     ssl: true

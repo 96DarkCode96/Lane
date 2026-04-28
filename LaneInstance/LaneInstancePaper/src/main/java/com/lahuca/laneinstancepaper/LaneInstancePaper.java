@@ -93,7 +93,8 @@ public class LaneInstancePaper extends JavaPlugin implements Listener {
                     Objects.requireNonNull(id),
                     Objects.requireNonNull(configuration.getString("connection.ip")),
                     configuration.getInt("connection.port"),
-                    configuration.getBoolean("connection.socket.ssl")) {
+                    configuration.getBoolean("connection.socket.ssl"),
+                    configuration.getString("connection.clientSecret")) {
                 @Override
                 public void onClose(boolean finalClose) {
                     getServer().getOnlinePlayers().forEach(player -> {
